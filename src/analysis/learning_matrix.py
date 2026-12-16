@@ -35,15 +35,11 @@ MODEL_KEYS: List[str] = [
     "vgg19_linearpolar",
 ]
 
-# Accuracy pattern like: "... (98.1234%) ..."
-ACCURACY_PATTERN = re.compile(r"\(\s*([0-9]+(?:\.[0-9]+)?)%\s*\)")
+from src.analysis.epoch_metrics import accuracy
+from src.analysis.geometry import validate
+from src.analysis.comparisons import identity, dataset_of
+from src.analysis.rotation_metrics import rotation_names_for_eval, canonical_scenario, split_train_test_case
 
-# Order matters (avoid 'vgg19' catching 'cyvgg19', etc.)
-ARCH_TOKENS: List[str] = ["cyresnet56", "cyvgg19", "resnet56", "vgg19"]
-ACTIVATIONS: List[str] = ["linearpolar", "logpolar"]  # deterministic order
-
-
-# --------------------------- helpers ---------------------------------------
 
 def resolve_log_path(logs_base: Path, dataset_name: str) -> Optional[Path]:
     """
@@ -66,62 +62,6 @@ def resolve_log_path(logs_base: Path, dataset_name: str) -> Optional[Path]:
     return None
 
 
-def extract_test_case(stem: str) -> str:
-    """Return the part after '_test_on_' (case-insensitive); if none, return whole stem."""
-    parts = re.split(r"(?i)_test_on_", stem)
-    return parts[-1]
-
-
-def extract_train_label(stem: str) -> str:
-    """Return the part before '_test_on_' (case-insensitive); if none, return whole stem."""
-    return re.split(r"(?i)_test_on_", stem)[0]
-
-
-def detect_arch_from_train_label(train_label: str) -> Optional[str]:
-    """Detect architecture token from the TRAIN label (checks longer tokens first)."""
-    t = train_label.lower()
-    for token in ARCH_TOKENS:  # cy* first, then bare
-        if token in t:
-            return token
-    return None
-
-
-def detect_activation_from_train_label(train_label: str) -> Optional[str]:
-    """Detect activation token from the TRAIN label."""
-    t = train_label.lower()
-    for act in ACTIVATIONS:
-        if act in t:
-            return act
-    return None
-
-
-def rotation_sort_key(name: str) -> Tuple[int, int]:
-    """
-    Sort key for dataset/test-case names:
-      dataset < merged < rotated < other
-    and then by the first integer (angle) found in the name.
-    """
-    n = name.lower()
-    if n.startswith("dataset"):
-        base = 0
-    elif n.startswith("merged"):
-        base = 1
-    elif n.startswith("rotated"):
-        base = 2
-    else:
-        base = 3
-    match = re.search(r"(\d+)", n)
-    angle = int(match.group(1)) if match else 9999
-    return (base, angle)
-
-
-def extract_sort_key(col_name: str):
-    """Extract the first integer from the column name to sort columns; inf if none."""
-    match = re.search(r"(\d+)", col_name)
-    return int(match.group(1)) if match else float("inf")
-
-
-# ----------------------------- main ----------------------------------------
 def process_dataset(dataset_name: str, logs_base: Path, output_base: Path):
     """
     Process test logs for the given dataset and produce:
@@ -178,37 +118,33 @@ def process_dataset(dataset_name: str, logs_base: Path, output_base: Path):
         print(f"⚠️ No log files found under: {log_path}")
         return
 
+    evidence = defaultdict(list)
     all_values: List[float] = []
 
     for log_file in sorted(log_files):
         if not log_file.is_file():
             continue
-        try:
-            content = log_file.read_text(encoding="utf-8", errors="ignore")
-            m = ACCURACY_PATTERN.search(content)
-            if not m:
-                continue
-
-            accuracy = float(m.group(1))
-            stem = log_file.stem
-
-            train_label = extract_train_label(stem)
-            test_case   = extract_test_case(stem)
-
-            arch = detect_arch_from_train_label(train_label)
-            act  = detect_activation_from_train_label(train_label)
-            if not arch or not act:
-                continue
-
-            group_key = f"{arch}_{act}"
-            if group_key not in results:
-                continue
-
-            results[group_key][train_label][test_case] = accuracy
-            all_values.append(accuracy)
-
-        except Exception as e:
-            print(f"⚠️ Error processing {log_file}: {e}")
+        model, test_label = split_train_test_case(log_file.stem)
+        if model is None:
+            continue
+        arch, act = identity(model)
+        if not arch or not act:
+            continue
+        if dataset_of(model) != dataset_name.upper().replace('-', '_'):
+            raise ValueError(f"Dataset mismatch: {log_file}")
+        text = log_file.read_text(encoding="utf-8-sig")
+        records = re.findall(r"(?im)^Test loss:.*?Accuracy:\s*([^\r\n]+)", text)
+        if len(records) != 1:
+            raise ValueError(f"Expected one test accuracy: {log_file}")
+        value, correct, total = accuracy(records[0])
+        train, test = rotation_names_for_eval(model, test_label)
+        group = f"{arch}_{act}"
+        row = results[group][train]
+        if canonical_scenario(test) in {canonical_scenario(t) for t in row}:
+            raise ValueError(f"Duplicate test: {log_file}")
+        row[test] = value
+        evidence[group].append((train,test,correct,total,value))
+        all_values.append(value)
 
     vmin = min(all_values) if all_values else None
     vmax = max(all_values) if all_values else None
@@ -224,15 +160,13 @@ def process_dataset(dataset_name: str, logs_base: Path, output_base: Path):
             print(f"⚠️ Empty DataFrame for: {group_key}")
             continue
 
-        df = df[sorted(df.columns, key=extract_sort_key)]
-        df.index   = df.index.str.replace(r'^.+?-[^-]+-[^_]+_', '', regex=True)
-        df.columns = df.columns.str.replace(r'^.+?-[^-]+-[^_]+_', '', regex=True)
-        df = df.sort_index(key=lambda idx: [rotation_sort_key(name) for name in idx])
-        df = df[sorted(df.columns, key=rotation_sort_key)]
+        df = validate(df).sort_index().sort_index(axis=1)
+        pd.DataFrame(evidence[group_key], columns=['train','test','correct','total','accuracy']).to_csv(
+            output_path / f"counts_{group_key}.csv", index=False)
 
         # --- CSV
         csv_path = output_path / f"accuracy_matrix_{group_key}.csv"
-        df.to_csv(csv_path)
+        df.to_csv(csv_path, index_label='train/test')
         print(f"✅ Saved CSV: {csv_path}")
 
         # --- Heatmap (cells enlarged 1.5x)
@@ -245,13 +179,13 @@ def process_dataset(dataset_name: str, logs_base: Path, output_base: Path):
 
         plt.figure(figsize=figsize)
         ax = sns.heatmap(
-            df.astype(float),
+            df.astype(float)*100,
             annot=True,
             fmt=f".{ACC_DECIMALS}f",
             annot_kws={"fontsize": ANNOT_FONTSIZE},
             cmap="Purples",
-            vmin=vmin,
-            vmax=vmax,
+            vmin=vmin*100,
+            vmax=vmax*100,
             square=True,
             cbar_kws={"label": "Accuracy [%]", "shrink": 0.85},
         )
@@ -259,8 +193,8 @@ def process_dataset(dataset_name: str, logs_base: Path, output_base: Path):
 
         ax.set_title(f"Accuracy Heatmap – {group_key.replace('_', ' ').title()}",
                      fontsize=TITLE_FONTSIZE, pad=8)
-        ax.set_ylabel("Train Model", fontsize=LABEL_FONTSIZE)
-        ax.set_xlabel("Test Dataset", fontsize=LABEL_FONTSIZE)
+        ax.set_ylabel("Training scenario", fontsize=LABEL_FONTSIZE)
+        ax.set_xlabel("Test scenario", fontsize=LABEL_FONTSIZE)
         # Tick labels (consistent spacing on X)
         labels = [t.get_text() for t in ax.get_xticklabels()]
         ax.set_xticklabels(

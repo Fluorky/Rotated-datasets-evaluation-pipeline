@@ -87,13 +87,16 @@ def save_as_idx(image_dir, output_prefix):
             label = int(class_dir.name)
         except ValueError:
             continue
-        for img_file in class_dir.glob("*.png"):
+        for img_file in sorted(class_dir.glob("*.png")):
             try:
                 img = Image.open(img_file).convert("L").resize((32, 32))
                 images.append(np.array(img, dtype=np.uint8))
                 labels.append(label)
             except Exception as e:
                 print(f"❌ Skipping {img_file}: {e}")
+
+    if not images:
+        raise ValueError(f"No valid PNG images found in {image_dir}")
 
     images = np.stack(images)
     labels = np.array(labels, dtype=np.uint8)

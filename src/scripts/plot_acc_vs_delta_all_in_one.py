@@ -21,6 +21,11 @@ Expected “wide” CSV files (from family_aggregator):
 """
 
 from __future__ import annotations
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path as _Path
+    sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
+
 import argparse, csv, os, re, math
 from glob import glob
 from typing import Optional, Tuple, Dict, List
@@ -33,69 +38,15 @@ ANGLE_COL_RE = re.compile(r"^[dD](\d+)$")
 
 # ---------------------------------------------------------------------------
 
-def _ffill_then_fill0(arr: List[Optional[float]]) -> np.ndarray:
-    """Simple missing value handling: forward-fill, then fill remaining gaps with the first known value or 0."""
-    out: List[Optional[float]] = []
-    last: Optional[float] = None
-    for v in arr:
-        if v is None or (isinstance(v, float) and math.isnan(v)):
-            out.append(last)
-        else:
-            out.append(v)
-            last = v
-    first_known = next((v for v in out if v is not None), 0.0)
-    out = [first_known if v is None else v for v in out]
-    return np.array(out, dtype=float)
+from src.analysis.angular_csv import display, family_file
 
-def load_curve_wide(csv_path: str) -> Tuple[np.ndarray, np.ndarray]:
-    """
-    Loads a “wide” CSV with columns d0, d15, ... and returns (angles, accuracy).
-    """
-    with open(csv_path, "r", encoding="utf-8") as f:
-        rdr = csv.DictReader(f)
-        rows = list(rdr)
-        if not rows:
-            raise ValueError(f"No data in {csv_path}")
-        # find angle columns
-        angle_cols: List[Tuple[int, str]] = []
-        for h in rdr.fieldnames or []:
-            m = ANGLE_COL_RE.match(h.strip()) if h else None
-            if m:
-                angle_cols.append((int(m.group(1)), h))
-        if not angle_cols:
-            raise ValueError(f"File does not look like dXX format: {csv_path}")
-        angle_cols.sort(key=lambda t: t[0])
-        row0 = rows[0]
-        x = [deg for deg, _ in angle_cols]
-        y: List[Optional[float]] = []
-        for _, col in angle_cols:
-            try:
-                y.append(float(row0[col]))
-            except Exception:
-                y.append(None)
-        y_arr = _ffill_then_fill0(y)
-        return np.array(x, dtype=float), y_arr
 
-def find_family_csv(curves_dir: str, family: str, act: str) -> Optional[str]:
-    """
-    Search for a file for a given family and variant (linear/log) with name tolerance.
-    """
-    candidates = [
-        f"family_acc_vs_delta_{family}-{act}.csv",
-        f"family_acc_vs_delta_{family}_{act}.csv",
-        f"family_acc_vs_delta_{family}-{act}polar.csv",
-        f"family_acc_vs_delta_{family}_{act}polar.csv",
-    ]
-    for name in candidates:
-        p = os.path.join(curves_dir, name)
-        if os.path.isfile(p):
-            return p
-    # fallback: glob pattern search
-    pat = os.path.join(curves_dir, f"family_acc_vs_delta_{family}*{act}*.csv")
-    hits = sorted(glob(pat))
-    return hits[0] if hits else None
+def load_curve_wide(csv_path, step=None):
+    return display(csv_path, step)
 
-# ---------------------------------------------------------------------------
+
+find_family_csv = family_file
+
 
 FAMILIES = ["VGG19", "CyVGG19", "ResNet56", "CyResNet56"]
 
@@ -133,7 +84,7 @@ def plot_all_on_one(
             csv_path = find_family_csv(curves_dir, family, act)
             label = f"{family} – {act}"
             if csv_path and os.path.isfile(csv_path):
-                x, y = load_curve_wide(csv_path)
+                x, y = load_curve_wide(csv_path,15)
                 line = ax.plot(
                     x,
                     y,

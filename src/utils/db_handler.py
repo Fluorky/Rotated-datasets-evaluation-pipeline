@@ -205,6 +205,7 @@ def drop_table(table_name, db_path='confusion_results.db'):
 
 
 def show_table(table_name='training_logs', db_path='confusion_results.db'):
+    conn = None
     try:
         pd.set_option('display.max_rows', None)
         pd.set_option('display.width', 0)
@@ -212,10 +213,69 @@ def show_table(table_name='training_logs', db_path='confusion_results.db'):
 
         conn = sqlite3.connect(db_path)
         df = pd.read_sql(f"SELECT * FROM {table_name}", conn)
-        conn.close()
 
         print(f"\n📋 Showing table: {table_name}")
         print(df)
 
     except Exception as e:
         print(f"❌ Error reading table `{table_name}`: {e}")
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+# V5.2 is a separate database. A snapshot owns every derived record.
+SCHEMA_VERSION = 52
+_SCHEMA = (
+    """CREATE TABLE snapshots(
+        snapshot TEXT PRIMARY KEY, dataset TEXT, panel TEXT, metric TEXT,
+        UNIQUE(dataset,panel,metric))""",
+    """CREATE TABLE sources(
+        snapshot TEXT REFERENCES snapshots ON DELETE CASCADE,
+        kind TEXT, path TEXT, sha256 TEXT, PRIMARY KEY(snapshot,path))""",
+    """CREATE TABLE runs(
+        snapshot TEXT REFERENCES snapshots ON DELETE CASCADE,
+        model TEXT, log_sha256 TEXT, config TEXT, hardware TEXT,
+        run_id TEXT, checkpoint_id TEXT, checkpoint_path TEXT,
+        seconds REAL CHECK(seconds>0), error TEXT, PRIMARY KEY(snapshot,model))""",
+    """CREATE TABLE epochs(
+        snapshot TEXT, model TEXT, position INTEGER, epoch INTEGER,
+        seconds REAL, train_loss REAL, val_loss REAL, accuracy_pct REAL,
+        PRIMARY KEY(snapshot,model,position),
+        FOREIGN KEY(snapshot,model) REFERENCES runs ON DELETE CASCADE)""",
+    """CREATE TABLE quality(
+        snapshot TEXT REFERENCES snapshots ON DELETE CASCADE,
+        model TEXT, scenario TEXT, accuracy REAL CHECK(accuracy BETWEEN 0 AND 1),
+        checkpoint_path TEXT, PRIMARY KEY(snapshot,model,scenario))""",
+)
+
+
+def store_snapshot(path, scope, snapshot, tables, replace=False):
+    """Replace one validated scope. Never migrate an existing legacy database."""
+    from contextlib import closing
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("PRAGMA foreign_keys=ON")
+        db.execute("BEGIN IMMEDIATE")
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version == 0 and not db.execute("SELECT 1 FROM sqlite_master").fetchone():
+            for sql in _SCHEMA:
+                db.execute(sql)
+            db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+        elif version != SCHEMA_VERSION:
+            raise ValueError("Use a new V5.2 database")
+        old = db.execute("SELECT snapshot FROM snapshots WHERE dataset=? AND panel=? AND metric=?",
+                         scope).fetchone()
+        if old:
+            if old[0] == snapshot:
+                return snapshot
+            if not replace:
+                raise ValueError("Changed snapshot requires explicit replacement")
+            db.execute("DELETE FROM snapshots WHERE snapshot=?", old)
+        db.execute("INSERT INTO snapshots VALUES (?,?,?,?)", (snapshot, *scope))
+        for name in ("sources", "runs", "epochs", "quality"):
+            records = tables[name]
+            if records:
+                placeholders = ",".join("?" for _ in range(len(records[0])+1))
+                db.executemany(f"INSERT INTO {name} VALUES ({placeholders})",
+                               ((snapshot, *row) for row in records))
+    return snapshot

@@ -1,77 +1,21 @@
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path as _Path
+    sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
+
 import csv, os, sys
 import matplotlib.pyplot as plt
 
-def read_curve(filepath):
-    """
-    Return (xs, ys) from a CSV in one of two layouts:
-    - wide:   columns = ["model","d0","d15",...,"d180"], a single data row
-    - long:   columns include ["delta_deg"/"delta", "accuracy"]
-    """
-    with open(filepath, "r", encoding="utf-8") as f:
-        reader = list(csv.reader(f))
-    header = [h.strip().lower() for h in reader[0]]
+from src.analysis.angular_csv import display, family_file
 
-    # Long format?
-    if ("delta_deg" in header or "delta" in header) and "accuracy" in header:
-        di = header.index("delta_deg") if "delta_deg" in header else header.index("delta")
-        ai = header.index("accuracy")
-        xs, ys = [], []
-        for row in reader[1:]:
-            if not row or len(row) <= ai:
-                continue
-            try:
-                d = float(row[di])
-                a = float(row[ai])
-            except:
-                continue
-            xs.append(d); ys.append(a)
-        # sort by Δθ
-        pairs = sorted(zip(xs, ys), key=lambda t: t[0])
-        xs  = [p[0] for p in pairs]
-        ys  = [p[1] for p in pairs]
-        return xs, ys
 
-    # Wide format?
-    # Look for columns starting with 'd' followed by degrees: d0, d15, ..., d180
-    dcols = []
-    for h in header:
-        if h.startswith("d"):
-            try:
-                deg = int(h[1:])
-                if 0 <= deg <= 180:
-                    dcols.append((deg, h))
-            except:
-                pass
-    dcols = sorted(dcols, key=lambda t: t[0])
-    if dcols and len(reader) >= 2:
-        data = reader[1]  # first data row
-        xs = [deg for deg, _ in dcols]
-        ys = []
-        # map column name -> index
-        idx = {header[i]: i for i in range(len(header))}
-        for _, col in dcols:
-            val = data[idx[col]]
-            try:
-                ys.append(float(val))
-            except:
-                ys.append(None)
-        # simple forward-fill for missing values
-        last = None
-        for i, v in enumerate(ys):
-            if v is None and last is not None:
-                ys[i] = last
-            elif v is not None:
-                last = v
-        if ys[0] is None:
-            first_known = next((v for v in ys if v is not None), 0.0)
-            ys = [first_known if v is None else v for v in ys]
-        return xs, ys
+def read_curve(filepath, step=None):
+    return display(filepath, step)
 
-    raise ValueError(f"Unrecognized CSV shape: {filepath}")
 
 def plot_dual(csv_a, label_a, csv_b, label_b, title, out_png):
-    xs_a, ys_a = read_curve(csv_a)
-    xs_b, ys_b = read_curve(csv_b)
+    xs_a, ys_a = read_curve(csv_a,15)
+    xs_b, ys_b = read_curve(csv_b,15)
 
     plt.figure()
     plt.plot(xs_a, ys_a, label=label_a)

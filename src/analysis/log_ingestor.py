@@ -6,112 +6,147 @@ import matplotlib.pyplot as plt
 from src.utils.db_handler import init_database, insert_training_logs, insert_test_logs, insert_training_run
 from src.utils.wsl_handler import sync_wsl_logs
 
+import ast
+import math
+from src.analysis.epoch_metrics import accuracy as parse_accuracy
+
+
+_FLOAT_RE = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
+_TRAIN_RE = re.compile(rf"\[Epoch\s+(\d+)\]\s+Train Loss:\s+({_FLOAT_RE})")
+_VAL_RE = re.compile(rf"Validation loss:\s+({_FLOAT_RE}),\s+Accuracy:\s+(\d+)/(\d+)\s+\(({_FLOAT_RE})%\)")
+_TEST_RE = re.compile(rf"Test loss:\s+({_FLOAT_RE}),\s+Accuracy:\s+(\d+)/(\d+)\s+\(({_FLOAT_RE})%\)")
+_ELAPSED_RE = re.compile(
+    rf"(?:Elapsed|Epoch)\s+time:\s+({_FLOAT_RE})\s*(?:sec|s)\b",
+    re.IGNORECASE,
+)
+
 
 def extract_config(line):
     if not isinstance(line, str):
         return {}
     match = re.search(r"configuration:\s+({.*})", line)
-    return eval(match.group(1)) if match else {}
+    if not match:
+        return {}
+    try:
+        value = ast.literal_eval(match.group(1))
+        return value if isinstance(value, dict) else {}
+    except (SyntaxError, ValueError):
+        return {}
 
 
 def parse_filename(filename):
     name = os.path.basename(filename).replace('_train.txt', '').replace('.txt', '')
     if "_test_on_" in name:
-        train_part, test_part = name.split("_test_on_")
+        train_part, test_part = name.split("_test_on_", maxsplit=1)
         return train_part, test_part
     return name, ''
 
 
-def parse_log_file(filepath):
-    with open(filepath, "r", encoding="utf-8", errors="ignore") as f:
-        lines = f.readlines()
-    # with open(filepath, 'r', encoding='utf-8') as f:
-    #     lines = f.readlines()
+def _read_log_lines(filepath):
+    with open(filepath, "r", encoding="utf-8-sig") as f:
+        return f.readlines()
 
+
+def _base_log_metadata(filepath, lines):
     config_line = next((line for line in lines if line.startswith("configuration:")), None)
-    if not config_line:
-        return []
-
     config = extract_config(config_line)
     dataset, augmentation = parse_filename(filepath)
 
-    model_id = config.get('model', '')
-    transform = config.get('polar_transform', '')
-    batch_size = config.get('batch_size', None)
-    lr = config.get('lr', None)
+    return {
+        'model_id': config.get('model', ''),
+        'log_file': os.path.basename(filepath),
+        'dataset': dataset,
+        'augmentation_info': augmentation,
+        'transform': config.get('polar_transform', ''),
+        'batch_size': config.get('batch_size', None),
+        'lr': config.get('lr', None),
+    }
 
-    total_elapsed_time = 0.0
+
+def parse_log_file(filepath):
+    """
+    Parse a training log without assuming that validation and elapsed-time lines
+    are located at fixed offsets after the epoch line.
+
+    Expected fragments can appear with extra logging between them, for example:
+      [Epoch 1] Train Loss: ...
+      ... optional extra lines ...
+      Validation loss: ..., Accuracy: ...
+      ... optional extra lines ...
+      Elapsed time: ... sec
+    """
+    return _parse_training(filepath, _read_log_lines(filepath))
+
+
+def _parse_training(filepath, lines):
+    configs = [line for line in lines if line.startswith("configuration:")]
+    if not configs:
+        return []
+    metadata = _base_log_metadata(filepath, lines)
+    errors = set()
+    if len(configs) != 1:
+        errors.add("multiple configurations")
     rows = []
-
-    for i, line in enumerate(lines):
-        match = re.match(r'\[Epoch (\d+)\] Train Loss: ([\d.]+)', line)
-        if match:
-            epoch = int(match.group(1))
-            train_loss = float(match.group(2))
-
-            val_line = lines[i + 1] if (i + 1) < len(lines) else ''
-            val_match = re.search(r'Validation loss: ([\d.]+), Accuracy: (\d+)/(\d+) \(([\d.]+)%\)', val_line)
-
-            val_loss = float(val_match.group(1)) if val_match else None
-            accuracy = float(val_match.group(4)) if val_match else None
-
-            time_line = lines[i + 2] if (i + 2) < len(lines) else ''
-            elapsed_match = re.search(r'Elapsed time: ([\d.]+) sec', time_line)
-            elapsed = float(elapsed_match.group(1)) if elapsed_match else None
-
-            if elapsed:
-                total_elapsed_time += elapsed
-
-            rows.append({
-                'model_id': model_id,
-                'log_file': os.path.basename(filepath),
-                'dataset': dataset,
-                'augmentation_info': augmentation,
-                'transform': transform,
-                'batch_size': batch_size,
-                'lr': lr,
-                'epoch': epoch,
-                'train_loss': train_loss,
-                'val_loss': val_loss,
-                'accuracy': accuracy,
-                'elapsed_time': elapsed
-            })
-
+    tag = re.compile(r"\b(?:Elapsed|Epoch)\s+time\s*:", re.I)
+    for line in lines:
+        headers = list(_TRAIN_RE.finditer(line))
+        if headers:
+            epoch = int(headers[0][1])
+            if len(headers) != 1 or (rows and epoch != rows[-1]["epoch"] + 1):
+                errors.add("duplicate, gap or restart")
+            if not rows and epoch not in (0, 1):
+                errors.add("ambiguous initial epoch")
+            rows.append(dict(metadata, epoch=epoch, train_loss=float(headers[0][2]),
+                             val_loss=None, accuracy=None, elapsed_time=None))
+        elif re.search(r"\[Epoch.*?\]\s+Train Loss:", line):
+            errors.add("malformed epoch")
+        val = _VAL_RE.search(line)
+        if val and rows:
+            fraction, correct, total = parse_accuracy(f"{val[2]}/{val[3]} ({val[4]}%)")
+            # V5.2 compatibility field is in percent. Keep lossless evidence too.
+            rows[-1].update(val_loss=float(val[1]), accuracy=float(val[4]),
+                            val_correct=correct, val_total=total, val_acc=fraction)
+        for marker in tag.finditer(line):
+            if not rows or (headers and marker.start() < headers[0].start()):
+                errors.add("orphan timing")
+                continue
+            match = _ELAPSED_RE.match(line, marker.start())
+            seconds = float(match[1]) if match else math.nan
+            if rows[-1]["elapsed_time"] is not None:
+                errors.add("duplicate timing")
+            elif not math.isfinite(seconds) or seconds <= 0:
+                errors.add("invalid timing")
+            else:
+                rows[-1]["elapsed_time"] = seconds
+    if any(r["elapsed_time"] is None for r in rows):
+        errors.add("missing timing")
+    total = None
+    if not errors:
+        try:
+            total = math.fsum(r["elapsed_time"] for r in rows)
+        except OverflowError:
+            errors.add("duration overflow")
     for row in rows:
-        row['total_train_time'] = total_elapsed_time
-
+        row.update(total_train_time=total, timing_error=", ".join(sorted(errors)) or None)
     return rows
 
 
 def parse_test_log_file(filepath):
-    with open(filepath, 'r') as f:
-        lines = f.readlines()
+    lines = _read_log_lines(filepath)
 
-    config_line = next((line for line in lines if line.startswith("configuration:")), None)
-    config = extract_config(config_line)
-    dataset, augmentation = parse_filename(filepath)
-
-    model_id = config.get('model', '')
-    transform = config.get('polar_transform', '')
-    batch_size = config.get('batch_size', None)
-    lr = config.get('lr', None)
+    metadata = _base_log_metadata(filepath, lines)
 
     test_line = next((line for line in lines if line.startswith("Test loss:")), None)
     if not test_line:
         return []
 
-    match = re.search(r'Test loss: ([\d.]+), Accuracy: (\d+)/(\d+) \(([\d.]+)%\)', test_line)
+    match = _TEST_RE.search(test_line)
     if not match:
         return []
 
+    parse_accuracy(f"{match[2]}/{match[3]} ({match[4]}%)")
     return [{
-        'model_id': model_id,
-        'log_file': os.path.basename(filepath),
-        'dataset': dataset,
-        'augmentation_info': augmentation,
-        'transform': transform,
-        'batch_size': batch_size,
-        'lr': lr,
+        **metadata,
         'test_loss': float(match.group(1)),
         'accuracy': float(match.group(4)),
         'total': int(match.group(3)),
@@ -164,12 +199,16 @@ def collect_log_files(log_path):
 
 
 def ingest_logs(
-    wsl_source: str,
-    local_logs_path: str,
-    db_path: str,
-    overwrite_logs=False,
-    overwrite_db=False
+        wsl_source: str,
+        local_logs_path: str,
+        db_path: str,
+        overwrite_logs=False,
+        overwrite_db=False
 ):
+    """Compatibility dispatcher for unscoped legacy diagnostics only."""
+    for folder in (wsl_source, local_logs_path):
+        if any(Path(folder).rglob('*_train.txt')):
+            raise ValueError("Select an explicit source panel with ingest_panel")
     print("🔄 Syncing logs from WSL...")
     sync_wsl_logs(wsl_source, local_logs_path, overwrite=overwrite_logs)
 
@@ -194,3 +233,104 @@ def ingest_logs(
                 insert_test_logs(test_data, db_path, overwrite=overwrite_db)
             else:
                 print("⚠️ No data found in file.")
+
+
+def _configuration(lines):
+    configs = [extract_config(s) for s in lines if s.startswith('configuration:')]
+    return configs[0] if len(configs) == 1 else {}
+
+
+def _checkpoint(value):
+    from pathlib import PurePosixPath
+    if not value:
+        return None
+    path = PurePosixPath(str(value).replace('\\', '/'))
+    return str(path) if path.name and '..' not in path.parts else None
+
+
+def ingest_panel(root, db_path, dataset, panel, metric, *, replace=False):
+    """Build a complete in-memory inventory before opening the destination."""
+    import hashlib
+    import io
+    import json
+    import numpy as np
+    from src.analysis import matrix_analyzer as ma
+    from src.analysis.confusion_validation import validate_counts
+    from src.analysis.rotation_metrics import canonical_scenario, rotation_names_for_eval
+    from src.utils.db_handler import store_snapshot
+
+    if dataset not in ('MNIST', 'LEGO', 'GTSRB', 'GTSRB_RGB') or metric not in ('micro', 'macro'):
+        raise ValueError('Unsupported dataset or metric')
+    if panel not in ('publication', 'ryzen') or (panel == 'ryzen' and not dataset.startswith('GTSRB')):
+        raise ValueError('Select an explicit source panel')
+    root = Path(root).resolve()
+    base = root / ('json_' + dataset + ('_ryzen' if panel == 'ryzen' else ''))
+    if base.resolve() != base or not (base / 'train').is_dir():
+        raise ValueError('Missing or redirected panel')
+    sources, runs, epochs, quality = [], [], [], []
+
+    def read(path, kind):
+        if path.resolve() != path:
+            raise ValueError(f'Redirected input: {path}')
+        data = path.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        sources.append((kind, path.relative_to(root).as_posix(), digest))
+        return data, digest
+
+    seen = {}
+    configs = {}
+    for path in sorted((base / 'train').rglob('*_train.txt')):
+        model = path.name[:-len('_train.txt')]
+        data, digest = read(path, 'train')
+        if model in seen:
+            if seen[model] != digest:
+                raise ValueError(f'Run conflict for {panel}/{dataset}/{model}: {seen[model]} vs {digest}')
+            continue
+        seen[model] = digest
+        lines = data.decode('utf-8-sig').splitlines()
+        cfg = configs[model] = _configuration(lines)
+        rows = _parse_training(path, lines)
+        hardware = [s for s in lines if re.search(r'(?i)using device|devices available|GPU:|NVIDIA|hardware:', s)]
+        error = rows[0]['timing_error'] if rows else 'no epochs'
+        checkpoint = _checkpoint(cfg.get('model_save_path'))
+        if not checkpoint or Path(checkpoint).stem != model:
+            error = error or 'unverified checkpoint path'
+        runs.append((model, digest, json.dumps(cfg, sort_keys=True), json.dumps(hardware),
+                     cfg.get('run_id'), cfg.get('checkpoint_id'), checkpoint,
+                     None if error else rows[0]['total_train_time'], error))
+        epochs.extend((model, i, r['epoch'], r['elapsed_time'], r['train_loss'],
+                       r['val_loss'], r['accuracy']) for i, r in enumerate(rows))
+
+    pairs = set()
+    shapes = set()
+    accuracy = ma._micro_acc_from_cm if metric == 'micro' else ma._macro_acc_from_cm
+    for path in sorted((base / 'confusion_matrices').glob('*/*/confusion_matrix.npy')):
+        model, case = path.parts[-3:-1]
+        if not ma._model_belongs_to_dataset(model, dataset):
+            raise ValueError(f'Wrong dataset: {model}')
+        _, test = rotation_names_for_eval(model, case)
+        key = model, canonical_scenario(test)
+        if key in pairs:
+            raise ValueError(f'Duplicate pair: {key}')
+        pairs.add(key)
+        cm = validate_counts(np.load(io.BytesIO(read(path, 'matrix')[0]), allow_pickle=False))
+        shapes.add(cm.shape)
+        log = base / 'test' / model / f'{model}_test_on_{test}.txt'
+        proof = None
+        if log.is_file():
+            lines = read(log, 'test')[0].decode('utf-8-sig').splitlines()
+            cfg = _configuration(lines)
+            train = configs.get(model, {})
+            output = str(cfg.get('output_dir', '')).replace('\\', '/').rstrip('/')
+            fields = ('model', 'polar_transform', 'dataset', 'run_id', 'checkpoint_id')
+            if (output.endswith(f'/confusion_matrices/{model}/{case}')
+                    and all(cfg[k] == train[k] for k in fields if k in cfg and k in train)):
+                proof = _checkpoint(cfg.get('model_path'))
+        quality.append((model, case, accuracy(cm), proof))
+    if len(shapes) != 1:
+        raise ValueError('Missing or inconsistent confusion matrices')
+    scope = dataset, panel, metric
+    payload = json.dumps(['5.2', scope, sorted(sources)], separators=(',', ':'))
+    snapshot = hashlib.sha256(payload.encode()).hexdigest()
+    return store_snapshot(db_path, scope, snapshot,
+                          dict(sources=sources, runs=runs, epochs=epochs, quality=quality), replace)

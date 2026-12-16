@@ -9,7 +9,6 @@ import json
 from tqdm import tqdm
 
 RANDOM_SEED = 42
-random.seed(RANDOM_SEED)
 
 
 def parse_validation_file(txt_path):
@@ -37,7 +36,7 @@ def parse_validation_file(txt_path):
     return image_entries, label_map
 
 
-def stratified_split(entries, train_ratio=0.8):
+def stratified_split(entries, train_ratio=0.8, seed=RANDOM_SEED):
     """
     Stratified split per class so train and test contain the same set of classes.
     """
@@ -45,9 +44,11 @@ def stratified_split(entries, train_ratio=0.8):
     for path, lab in entries:
         by_label[lab].append(path)
 
+    rng = random.Random(seed)
     train_entries, test_entries = [], []
-    for lab, files in by_label.items():
-        random.shuffle(files)
+    for lab, files in sorted(by_label.items()):
+        files = sorted(files)
+        rng.shuffle(files)
         k = int(len(files) * train_ratio)
         train_entries += [(f, lab) for f in files[:k]]
         test_entries  += [(f, lab) for f in files[k:]]
@@ -63,6 +64,21 @@ def write_idx_streaming(entries, image_folder, out_prefix, img_size=(96, 96)):
     Fast, streaming IDX writer (no bytes concatenation in a loop).
     """
     rows, cols = img_size
+    entries = list(entries)
+
+    missing = [Path(image_folder) / rel for rel, _ in entries if not (Path(image_folder) / rel).is_file()]
+    if missing:
+        preview = "\n".join(f"  - {path}" for path in missing[:20])
+        more = f"\n  ... and {len(missing) - 20} more" if len(missing) > 20 else ""
+        raise FileNotFoundError(
+            "Cannot write a valid IDX dataset because source images are missing:\n"
+            f"{preview}{more}"
+        )
+
+    invalid_labels = [label for _, label in entries if not 0 <= int(label) <= 255]
+    if invalid_labels:
+        raise ValueError("IDX labels must fit in uint8 (0..255).")
+
     n = len(entries)
 
     images_path = f"{out_prefix}-images-idx3-ubyte"
@@ -75,13 +91,10 @@ def write_idx_streaming(entries, image_folder, out_prefix, img_size=(96, 96)):
 
         for rel, label in tqdm(entries, desc=f"Writing {out_prefix}", unit="img"):
             img_path = Path(image_folder) / rel
-            if not img_path.exists():
-                print(f"⚠️ Missing file: {img_path}")
-                continue  # skip or raise, your choice
-
-            img = Image.open(img_path).convert("L")
-            img = img.resize((cols, rows), Image.Resampling.LANCZOS)
-            img_np = np.array(img, dtype=np.uint8)
+            with Image.open(img_path) as img:
+                img = img.convert("L")
+                img = img.resize((cols, rows), Image.Resampling.LANCZOS)
+                img_np = np.array(img, dtype=np.uint8)
 
             f_img.write(img_np.tobytes())
             f_lab.write(struct.pack("B", label))
@@ -91,10 +104,27 @@ def write_idx_streaming(entries, image_folder, out_prefix, img_size=(96, 96)):
 
 def sanity_check_idx(images_path, labels_path):
     with open(images_path, "rb") as f:
-        _, num, rows, cols = struct.unpack(">IIII", f.read(16))
+        magic_img, num, rows, cols = struct.unpack(">IIII", f.read(16))
+        image_bytes = f.read()
     with open(labels_path, "rb") as f:
-        _, num_l = struct.unpack(">II", f.read(8))
+        magic_lbl, num_l = struct.unpack(">II", f.read(8))
         labels = np.frombuffer(f.read(), dtype=np.uint8)
+
+    if magic_img != 2051 or magic_lbl != 2049:
+        raise ValueError(
+            f"Invalid IDX magic values: images={magic_img}, labels={magic_lbl}"
+        )
+    if num != num_l or num_l != len(labels):
+        raise ValueError(
+            f"IDX sample-count mismatch: images={num}, labels_header={num_l}, "
+            f"labels_body={len(labels)}"
+        )
+    expected_image_bytes = num * rows * cols
+    if len(image_bytes) != expected_image_bytes:
+        raise ValueError(
+            f"IDX image body size mismatch: expected {expected_image_bytes} bytes, "
+            f"got {len(image_bytes)}"
+        )
     print(
         f"{labels_path}: num={num_l}, min={labels.min()}, max={labels.max()}, "
         f"unique={len(np.unique(labels))}"

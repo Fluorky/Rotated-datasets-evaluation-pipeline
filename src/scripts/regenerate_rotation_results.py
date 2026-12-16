@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Read-only regeneration of rotation results. Python 3.12, numpy/pandas/matplotlib.
 
-Primary protocol: common uniform 30-degree fixed-angle train/test panel (0..330).
+Publication protocol: historical midpoint; fixed-angle panel is a sensitivity check.
 Historical sensitivity: midpoint, 15-degree bins; no missing-bin imputation;
 full-grid per-model metrics only. Merged fixed names retain legacy parser semantics
 in the historical sensitivity analysis only. Outputs never modify source data.
 """
 import argparse
+import json
 import re
 from pathlib import Path
 import numpy as np
@@ -14,57 +15,52 @@ import pandas as pd
 import matplotlib
 matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+if __package__ in (None, ""):
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from src.analysis.rotation_metrics import fixed_angle as fixed, midpoint, circular_delta as delta, curve_metrics, bin_delta, rotation_names_for_eval
+from src.analysis.confusion_validation import load_counts
+from src.analysis.matrix_analyzer import _staged_export, _model_belongs_to_dataset
+from src.analysis.rotation_metrics import canonical_scenario
 
 FAMILIES = ('VGG19', 'CyVGG19', 'ResNet56', 'CyResNet56')
 GROUPS = {(f,p) for f in FAMILIES for p in ('linear','log')}
-ANGLE = re.compile(r'(?i)(?:rotated-(\d+)(?:-(\d+))?)|(?:range[_-](\d+)[_-](\d+))|(?:full[_-]0[_-]360)')
 GRID = list(range(0,360,30))
+
+from src.analysis.matrix_analyzer import _micro_acc_from_cm
 
 def classify(model):
     m = re.search(r'(?i)(?:^|[-_])(cyresnet56|resnet56|cyvgg19|vgg19)-(linear|log)polar_(.+)$',model)
     if not m: raise ValueError(f'Unrecognized model: {model}')
     return next(f for f in FAMILIES if f.lower()==m[1].lower()),m[2].lower(),m[3]
 
-def fixed(s):
-    if re.fullmatch(r'dataset_[\w-]+_non_rotated',s,re.I): return 0
-    m=re.fullmatch(r'rotated-(\d+)',s,re.I)
-    return int(m[1])%360 if m else None
-
-def midpoint(s):
-    m=ANGLE.search(s)
-    if not m: return 0. if 'non_rotated' in s.lower() else None
-    if m[1]: a,b=float(m[1]),float(m[2] or m[1])
-    elif m[3]: a,b=float(m[3]),float(m[4])
-    else: a,b=0.,360.
-    return (a+((b-a) if b>=a else b+360-a)/2)%360
-
-def delta(a,b):
-    if a is None or b is None: return None
-    x=abs(a-b)%360
-    return min(x,360-x)
-
 def load(args):
     if args.raw_pairs:
         d=pd.read_csv(args.raw_pairs,usecols=['model','test_case_raw','accuracy','n'])
     else:
         rows=[]
+        shape=None
         root=args.cm_root.resolve()
         for p in sorted(root.glob('*/*/confusion_matrix.npy')):
             model,case,_=p.relative_to(root).parts
-            cm=np.load(p,allow_pickle=False)
-            if cm.ndim!=2 or cm.shape[0]!=cm.shape[1] or cm.shape[0]==0 or not np.isfinite(cm).all() or (cm<0).any() or not np.equal(cm,np.floor(cm)).all() or cm.sum()<=0:
-                raise ValueError(f'Invalid count matrix: {p}')
-            rows.append((model,case,float(np.trace(cm)/cm.sum()),int(cm.sum())))
+            cm=load_counts(p)
+            if shape is None: shape=cm.shape
+            if cm.shape!=shape: raise ValueError(f"Inconsistent class count: {p}")
+            rows.append((model,case,_micro_acc_from_cm(cm),int(cm.sum(dtype=np.float64))))
         d=pd.DataFrame(rows,columns=['model','test_case_raw','accuracy','n'])
     if d.empty: raise ValueError('No evaluation records')
+    if not all(_model_belongs_to_dataset(m,args.dataset) for m in d.model): raise ValueError('Mixed or incorrect dataset')
     if d.duplicated(['model','test_case_raw']).any(): raise ValueError('Duplicate model/test pairs')
-    if not np.isfinite(d.accuracy).all() or not d.accuracy.between(0,1).all() or not (d.n>0).all(): raise ValueError('Invalid accuracy/support')
+    if not np.isfinite(d.accuracy).all() or not d.accuracy.between(0,1).all() or not np.isfinite(d.n).all() or not (d.n>0).all() or not (d.n==np.floor(d.n)).all(): raise ValueError('Invalid accuracy/support')
     parsed=[]
     for m,c in zip(d.model,d.test_case_raw):
-        f,p,t=classify(m); pair=re.split('_test_on_',c,maxsplit=1,flags=re.I)
-        if len(pair)!=2 or pair[0]!=t: raise ValueError(f'Train/test prefix mismatch: {m}, {c}')
-        parsed.append((f,p,t,pair[1]))
+        f,p,t=classify(m)
+        train,test=rotation_names_for_eval(m,c)
+        if '_test_on_' not in c.lower(): raise ValueError(f'Missing pair prefix: {c}')
+        parsed.append((f,p,train,test))
     d[['family','polar','train','test']]=pd.DataFrame(parsed,index=d.index)
+    normalized = d.assign(train=d.train.map(canonical_scenario),test=d.test.map(canonical_scenario))
+    if normalized.duplicated(['family','polar','train','test']).any(): raise ValueError('Duplicate normalized scenario pair')
     if set(zip(d.family,d.polar))!=GROUPS: raise ValueError('Expected all eight family/transform combinations')
     d['train_angle']=d.train.map(fixed); d['test_angle']=d.test.map(fixed)
     d['mid_delta']=[delta(midpoint(t),midpoint(v)) for t,v in zip(d.train,d.test)]
@@ -79,13 +75,12 @@ def summarize(d, col, grid, out, stem):
     coverage=b.notna().sum(axis=1).rename('observed_bins').to_frame(); coverage['expected_bins']=len(grid); coverage['complete']=coverage.observed_bins==len(grid)
     coverage.to_csv(out/f'{stem}_coverage.csv')
     c=b.dropna(); x=np.asarray(grid,float); y=c.to_numpy(float)
-    auc=(np.trapezoid if hasattr(np,'trapezoid') else np.trapz)(y,x,axis=1)/180
-    metrics=pd.DataFrame({'auc':auc,'worst':y.min(axis=1),'sd_theta':y.std(axis=1)},index=c.index) if len(c) else pd.DataFrame(columns=['auc','worst','sd_theta'],index=c.index)
+    metrics=pd.DataFrame([curve_metrics(x,row,step=grid[1]-grid[0]) for row in y],columns=['auc','worst','sd_theta'],index=c.index)
     metrics.to_csv(out/f'{stem}_model_metrics.csv')
     fam=metrics.groupby(level=[0,1]).agg(auc=('auc','mean'),worst=('worst','mean'),sd_theta=('sd_theta','mean'),n_models=('auc','size')).sort_values('auc',ascending=False)
     curves=c.groupby(level=[0,1]).mean()
     if len(c):
-        check=(np.trapezoid if hasattr(np,'trapezoid') else np.trapz)(curves.to_numpy(),x,axis=1)/180
+        check=np.array([curve_metrics(x,row,step=grid[1]-grid[0])[0] for row in curves.to_numpy()])
         assert np.allclose(check,fam.reindex(curves.index).auc)
     fam.to_csv(out/f'{stem}_family_metrics.csv'); curves.to_csv(out/f'{stem}_family_curves.csv')
     return fam,curves
@@ -116,21 +111,23 @@ def main():
     for k,g in s.groupby(keys):
         if len(g)!=len(expected) or set(zip(g.train_angle,g.test_angle))!=expected: raise ValueError(f'Incomplete/duplicate fixed panel {k}: {len(g)}')
     if set(zip(s.family,s.polar))!=GROUPS: raise ValueError('Missing fixed panel family')
-    out.mkdir(parents=True,exist_ok=True)
-    d.groupby(keys).agg(n_pairs=('accuracy','size'),n_models=('model','nunique'),avg=('accuracy','mean')).to_csv(out/'historical_avg.csv')
-    panels=[set(zip(g.train,g.test)) for _,g in d.groupby(keys)]; common=set.intersection(*panels)
-    common_d=d[[pair in common for pair in zip(d.train,d.test)]].copy();common_d.groupby(keys).agg(n_pairs=('accuracy','size'),n_models=('model','nunique'),avg=('accuracy','mean')).to_csv(out/'common_panel_avg.csv')
-    d['mid_bin']=d.mid_delta.map(lambda x: round(x/15)*15 if pd.notna(x) else np.nan)
-    common_d['mid_bin']=common_d.mid_delta.map(lambda x: round(x/15)*15 if pd.notna(x) else np.nan)
-    for label,frame in [('historical_midpoint',d),('matched_midpoint',common_d)]:
-        fam,curves=summarize(frame,'mid_bin',list(range(0,181,15)),out,label); plots(fam,curves,out,label,args.dataset,'legacy midpoint sensitivity' if label.startswith('historical') else 'matched midpoint sensitivity')
-    s['delta']= [delta(a,b) for a,b in zip(s.train_angle,s.test_angle)]
-    fam,curves=summarize(s,'delta',list(range(0,181,30)),out,'fixed30'); assert (fam.n_models==12).all()
-    plots(fam,curves,out,'fixed30',args.dataset,'common fixed-angle panel (30°)')
-    s.groupby(keys).agg(n_pairs=('accuracy','size'),avg=('accuracy','mean')).to_csv(out/'fixed30_avg.csv')
-    s.groupby(keys+['delta']).size().rename('n_pairs').to_csv(out/'fixed30_pair_counts.csv')
-    # Upright-only and best augmented comparator are descriptive (selection on test panel).
-    m=s.groupby(keys+['model','train_angle']).accuracy.mean().rename('avg_fixed_panel').reset_index();m.to_csv(out/'fixed30_train_comparison.csv',index=False)
-    text=f'{args.dataset}: {len(d)} pairs; {d.model.nunique()} models; {len(common)} shared train/test pairs per family; fixed panel {len(s)} pairs (144 per family).\n\nPrimary fixed30 family results:\n{fam.to_string()}\n\nHistorical midpoint is a sensitivity analysis only: merged/full-range midpoint and some plus_non_rotated tokens are ambiguous, not exact rotation distances. Fixed30 uses 12 fixed train angles and 12 fixed test angles, 7 delta bins, no imputation. Worst is minimum mean-bin accuracy per model (then family mean), not minimum individual scenario. AUC measures angular-average accuracy, not stability alone. No timing claims.\n'
-    (out/'SUMMARY.txt').write_text(text,encoding='utf-8');print(text)
+    with _staged_export(out) as staged:
+        out = Path(staged)
+        d.groupby(keys).agg(n_pairs=('accuracy','size'),n_models=('model','nunique'),avg=('accuracy','mean')).to_csv(out/'historical_avg.csv')
+        panels=[set(zip(g.train.map(canonical_scenario),g.test.map(canonical_scenario))) for _,g in d.groupby(keys)]; common=set.intersection(*panels)
+        common_d=d[[pair in common for pair in zip(d.train.map(canonical_scenario),d.test.map(canonical_scenario))]].copy();common_d.groupby(keys).agg(n_pairs=('accuracy','size'),n_models=('model','nunique'),avg=('accuracy','mean')).to_csv(out/'common_panel_avg.csv')
+        d['mid_bin']=d.mid_delta.map(lambda x: bin_delta(x,15) if pd.notna(x) else np.nan)
+        common_d['mid_bin']=common_d.mid_delta.map(lambda x: bin_delta(x,15) if pd.notna(x) else np.nan)
+        for label,frame in [('historical_midpoint',d),('matched_midpoint',common_d)]:
+            fam,curves=summarize(frame,'mid_bin',list(range(0,181,15)),out,label); plots(fam,curves,out,label,args.dataset,'legacy midpoint sensitivity' if label.startswith('historical') else 'matched midpoint sensitivity')
+        s['delta']= [delta(a,b) for a,b in zip(s.train_angle,s.test_angle)]
+        fam,curves=summarize(s,'delta',list(range(0,181,30)),out,'fixed30'); assert (fam.n_models==12).all()
+        plots(fam,curves,out,'fixed30',args.dataset,'common fixed-angle panel (30°)')
+        s.groupby(keys).agg(n_pairs=('accuracy','size'),avg=('accuracy','mean')).to_csv(out/'fixed30_avg.csv')
+        s.groupby(keys+['delta']).size().rename('n_pairs').to_csv(out/'fixed30_pair_counts.csv')
+        # Upright-only and best augmented comparator are descriptive (selection on test panel).
+        m=s.groupby(keys+['model','train_angle']).accuracy.mean().rename('avg_fixed_panel').reset_index();m.to_csv(out/'fixed30_train_comparison.csv',index=False)
+        text=f'{args.dataset}: {len(d)} pairs; {d.model.nunique()} models; {len(common)} shared train/test pairs per family; fixed panel {len(s)} pairs (144 per family).\n\nFixed30 sensitivity results:\n{fam.to_string()}\n\nHistorical midpoint is a scenario-proxy analysis: merged/full-range midpoint and some plus_non_rotated tokens are ambiguous, not exact rotation distances. Fixed30 uses 12 fixed train angles and 12 fixed test angles, 7 delta bins, no imputation. Worst is minimum mean-bin accuracy per model (then family mean), not minimum individual scenario. AUC measures angular-average accuracy, not stability alone. No timing claims.\n'
+        (out/'SUMMARY.txt').write_text(text,encoding='utf-8');print(text)
+        (out/'MANIFEST.json').write_text(json.dumps({'analysis_version':'v5','dataset':args.dataset,'metric':'micro','n_pairs':len(d),'n_models':int(d.model.nunique()),'shared_pairs_per_family':len(common),'source':str((args.raw_pairs or args.cm_root).resolve()),'source_kind':'raw_pairs_csv' if args.raw_pairs else 'confusion_matrices','protocols':['historical_midpoint','matched_midpoint','fixed30'],'imputation':False},indent=2),encoding='utf-8')
 if __name__=='__main__':main()

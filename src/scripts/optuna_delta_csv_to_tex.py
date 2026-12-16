@@ -68,7 +68,7 @@ def fmt(x, p: int):
 _LATEX_SPECIALS = re.compile(r'([#$%&{}~^\\])')
 
 def _latex_escape(s: str) -> str:
-    """Escape LaTeX special chars; keep underscores as \_ and insert allowbreaks for wrapping."""
+    r"""Escape LaTeX special chars; keep underscores as \_ and insert allowbreaks for wrapping."""
     s = _LATEX_SPECIALS.sub(r'\\\1', s)
     # escape underscore and add allowbreak after separators to enable wrapping
     s = s.replace('_', r'\_\allowbreak{}').replace('-', r'\-\allowbreak{}')
@@ -196,15 +196,19 @@ def quick_line_block(dataset: str, df: pd.DataFrame, precision: int = 3, latex: 
         sub = df[(df["arch"] == arch) & (df["act"] == act)]
         if sub.empty:
             continue
+        if len(sub) != 1:
+            raise ValueError(f"Ambiguous runs for {arch}/{act}")
         r = sub.iloc[0]
+        if r.get("comparison") != "paired_scenarios":
+            continue
         # accept both naming variants
         def pick(*names):
             for n in names:
                 if n in r: return r[n]
             return None
-        a_b = pick("avg_base");   a_o = pick("avg_opt");    d_avg = pick("d_avg")
-        u_b = pick("AUC_base");   u_o = pick("AUC_opt");    d_auc = pick("d_AUC")
-        w_b = pick("worst_base"); w_o = pick("worst_opt");  d_wst = pick("d_worst")
+        a_b = pick("avg_base", "base_avg");   a_o = pick("avg_opt", "avg");    d_avg = pick("d_avg", "Δavg")
+        u_b = pick("AUC_base", "base_auc");   u_o = pick("AUC_opt", "AUC_theta");    d_auc = pick("d_AUC", "ΔAUC")
+        w_b = pick("worst_base", "base_worst"); w_o = pick("worst_opt", "worst");  d_wst = pick("d_worst", "Δworst")
 
         label_arch = ARCH_LABEL.get(arch, arch)
         label_act  = ACT_LABEL.get(act, act)

@@ -1,5 +1,10 @@
 # save as: scripts/plot_perf_vs_time_scatter_multi.py
 # Python 3.x
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path as _Path
+    sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
+
 import os, re, csv, math, argparse
 from collections import defaultdict
 from typing import Dict, List, Tuple
@@ -35,18 +40,8 @@ MIN_SEP_X_CHARS  = 1.1
 MIN_SEP_Y_LINES  = 1.0
 
 # ============================== Helpers ==============================
-FAM_RX = [
-    ("CyResNet56", re.compile(r"(?i)\bcy[-_ ]?resnet(?:[-_ ]?56)?\b")),
-    ("ResNet56",   re.compile(r"(?i)\bresnet[-_ ]?56\b")),
-    ("CyVGG19",    re.compile(r"(?i)\bcy[-_ ]?vgg[-_ ]?19\b")),
-    ("VGG19",      re.compile(r"(?i)\bvgg[-_ ]?19\b")),
-]
+from src.analysis.comparisons import architecture as detect_family
 
-def detect_family(model: str) -> str:
-    for fam, rx in FAM_RX:
-        if rx.search(model):
-            return fam
-    return "Other"
 
 def make_label_full(model_name: str) -> str:
     """Return the full model name (optionally shortened if the flag is on)."""
@@ -56,48 +51,18 @@ def make_label_full(model_name: str) -> str:
     s = re.sub(r"[\s]+", " ", model_name).strip()
     return s if len(s) <= MAX_LABEL_LEN else (s[:MAX_LABEL_LEN-1] + "…")
 
-def read_avg(root_dir: str) -> Dict[str, float]:
-    """Load average accuracy per model from ranking_quality.csv."""
-    p = os.path.join(root_dir, "ranking_quality.csv")
-    if not os.path.exists(p): return {}
-    out = {}
-    with open(p, newline="", encoding="utf-8") as f:
-        r = csv.reader(f); hdr = next(r); H = {h:i for i,h in enumerate(hdr)}
-        for row in r:
-            try: out[row[H["model"]]] = float(row[H["avg"]])
-            except: pass
-    return out
+def verified_points(root, dataset, metric):
+    from src.analysis.efficiency import read_report
+    rows = read_report(root, dataset, metric)
+    points = []
+    counts = defaultdict(int)
+    for row in rows:
+        family = detect_family(row["model"])
+        points.append((row["model"], row["avg"], row["avg_perf"], family))
+        counts[family] += 1
+    return points, counts
 
-def read_avgperf(root_dir: str) -> List[Tuple[str,float,float]]:
-    """Load avg_perf (= mean(acc)/time) per model from ranking_timeaware_avgperf.csv."""
-    p = os.path.join(root_dir, "ranking_timeaware_avgperf.csv")
-    if not os.path.exists(p): return []
-    rows = []
-    with open(p, newline="", encoding="utf-8") as f:
-        r = csv.reader(f); hdr = next(r); H = {h:i for i,h in enumerate(hdr)}
-        for row in r:
-            try:
-                model = row[H["model"]]
-                avg_perf = float(row[H["avg_perf"]])
-                time_s = float(row[H["time_s"]]) if "time_s" in H and row[H["time_s"]] != "" else None
-                rows.append((model, avg_perf, time_s))
-            except: pass
-    return rows
 
-def build_points(avg_map: Dict[str,float], avgperf_rows: List[Tuple[str,float,float]]):
-    """Join avg and avg_perf on model; return list[(model, avg, avg_perf, family)] and per-family counts."""
-    pts = []
-    fam_count = defaultdict(int)
-    for model, avg_perf, _t in avgperf_rows:
-        if model not in avg_map:
-            continue
-        avg = avg_map[model]
-        fam = detect_family(model)
-        pts.append((model, avg, avg_perf, fam))
-        fam_count[fam] += 1
-    return pts, fam_count
-
-# --- approximate label bbox in *data* units (for spacing/repel) --------------
 def approx_text_bbox(x, y, text, ax, fontsize=FONT_SIZE):
     x0, x1 = ax.get_xlim(); y0, y1 = ax.get_ylim()
     span_x = (x1 - x0); span_y = (y1 - y0)
@@ -276,12 +241,10 @@ def plot_scatter(points, fam_count, dataset, metric, out_path,
 
 # ================================ Runner =================================
 def run_for_dataset(dataset: str, metric: str, exports_root: str, out_dir: str, args):
-    root = EXPORT_ROOT_TPL.format(dataset=dataset, metric=metric)
+    root = os.path.join(exports_root, dataset, metric)
     out  = os.path.join(out_dir, f"perf_vs_time_scatter_{dataset}_{metric}.png")
 
-    avg_map      = read_avg(root)
-    avgperf_rows = read_avgperf(root)
-    points, fam_count = build_points(avg_map, avgperf_rows)
+    points, fam_count = verified_points(root, dataset, metric)
     if not points:
         print(f"[WARN] No points for {dataset}/{metric}"); return
 

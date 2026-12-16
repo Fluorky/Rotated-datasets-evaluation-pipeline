@@ -1,3 +1,8 @@
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path as _Path
+    sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
+
 import os
 import re
 import sys
@@ -11,83 +16,12 @@ import matplotlib.pyplot as plt
 
 ANGLE_COL_RE = re.compile(r'^[dD](\d+)$')  # d0, d15, ..., d180
 
-def load_curve(path):
-    """
-    Returns (x_deg, y_acc, label_guess).
-    Supports:
-      - WIDE: columns like d0,d15,...,d180 (single-row, or takes first row)
-      - LONG: columns: delta/delta_deg + acc
-    """
-    with open(path, "r", encoding="utf-8") as f:
-        rdr = csv.DictReader(f)
-        rows = list(rdr)
+from src.analysis.angular_csv import display, family_file
 
-    if not rows:
-        raise ValueError(f"No rows in {path}")
 
-    # Try WIDE header: d0,d15,...,d180
-    angle_cols = []
-    for h in rdr.fieldnames:
-        m = ANGLE_COL_RE.match(h.strip()) if h else None
-        if m:
-            angle_cols.append((int(m.group(1)), h))
-    if angle_cols:
-        angle_cols.sort(key=lambda t: t[0])
-        # take first row
-        row0 = rows[0]
-        x = [deg for deg, _ in angle_cols]
-        y = []
-        for _, col in angle_cols:
-            try:
-                y.append(float(row0[col]))
-            except:
-                y.append(np.nan)
-        # forward fill NaNs
-        y = _ffill_then_fill0(y)
-        return (np.array(x, dtype=float), np.array(y, dtype=float), _guess_label_from_path(path))
+def load_curve(path, step=None):
+    return (*display(path, step), _guess_label_from_path(path))
 
-    # Try LONG: delta / delta_deg + acc
-    # Find column names
-    delta_col = None
-    for cand in ["delta","delta_deg","angle","theta"]:
-        if cand in rows[0]:
-            delta_col = cand; break
-    acc_col = None
-    for cand in ["acc","accuracy","acc_avg"]:
-        if cand in rows[0]:
-            acc_col = cand; break
-    if not delta_col or not acc_col:
-        # last resort: attempt to parse any numeric pairs
-        # but better fail explicitly for clarity
-        raise ValueError(f"Unsupported CSV structure in {path}")
-
-    x, y = [], []
-    for r in rows:
-        try:
-            xd = float(r[delta_col])
-            ya = float(r[acc_col])
-            x.append(xd); y.append(ya)
-        except:
-            continue
-    # Sort by x and forward-fill if needed
-    idx = np.argsort(x)
-    x = np.array(x, dtype=float)[idx]
-    y = np.array(y, dtype=float)[idx]
-    y = _ffill_then_fill0(y)
-    return (x, y, _guess_label_from_path(path))
-
-def _ffill_then_fill0(arr):
-    out = []
-    last = None
-    for v in arr:
-        if v is None or (isinstance(v, float) and math.isnan(v)):
-            out.append(last)
-        else:
-            out.append(v); last = v
-    # fill initial None with first known or 0.0
-    first_known = next((v for v in out if v is not None), 0.0)
-    out = [first_known if v is None else v for v in out]
-    return np.array(out, dtype=float)
 
 def _guess_label_from_path(path):
     base = os.path.basename(path)
@@ -115,16 +49,11 @@ def plot_panel(pairs, out_png):
     axes = axes.ravel()
 
     for ax, cfg in zip(axes, pairs):
-        xb, yb, lb = load_curve(cfg["base_csv"])
-        xc, yc, lc = load_curve(cfg["cy_csv"])
+        xb, yb, lb = load_curve(cfg["base_csv"],15)
+        xc, yc, lc = load_curve(cfg["cy_csv"],15)
 
-        # align on common x-grid if needed (prefer union, then interpolate)
-        xgrid = sorted(set(list(xb) + list(xc)))
-        yb_i = np.interp(xgrid, xb, yb)
-        yc_i = np.interp(xgrid, xc, yc)
-
-        ax.plot(xgrid, yb_i, label=lb, linewidth=2)
-        ax.plot(xgrid, yc_i, label=lc, linewidth=2)
+        ax.plot(xb, yb, label=lb, linewidth=2)
+        ax.plot(xc, yc, label=lc, linewidth=2)
         ax.set_title(cfg["title"])
         ax.set_xlim(0, 180)
         ax.set_ylim(0, 1)

@@ -35,12 +35,9 @@ def _load_group_csvs(results_root: Path, dataset_name: str) -> Dict[str, pd.Data
     out: Dict[str, pd.DataFrame] = {}
     for csv in sorted(base.glob("accuracy_matrix_*.csv")):
         group_key = csv.stem.replace("accuracy_matrix_", "")
-        try:
-            df = pd.read_csv(csv, index_col=0)
-        except Exception:
-            continue
-        df.index = df.index.map(str)
-        df.columns = df.columns.map(str)
+        from src.analysis.geometry import load_matrix
+        df = load_matrix(csv)
+        df.index.name = None
         out[group_key] = df
     return out
 
@@ -146,11 +143,11 @@ def summarize_best_models(dataset_name: str, results_root: Path, out_dir: Option
     overall_models_csv = out_dir / "overall_top_by_model.csv"
     cat_csv = out_dir / "category_top_models.csv"
 
-    winners.to_csv(winners_csv, index=False, float_format="%.4f")
-    overall_by_run.to_csv(overall_runs_csv, index=False, float_format="%.4f")
-    overall_by_model.to_csv(overall_models_csv, index=False, float_format="%.4f")
+    winners.to_csv(winners_csv, index=False)
+    overall_by_run.to_csv(overall_runs_csv, index=False)
+    overall_by_model.to_csv(overall_models_csv, index=False)
     if not cat_summary.empty:
-        cat_summary.to_csv(cat_csv, index=False, float_format="%.4f")
+        cat_summary.to_csv(cat_csv, index=False)
 
     print(f"✅ Saved: {winners_csv}")
     print(f"✅ Saved: {overall_runs_csv}")

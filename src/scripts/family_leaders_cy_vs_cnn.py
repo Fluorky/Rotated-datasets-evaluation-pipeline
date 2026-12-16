@@ -1,4 +1,9 @@
 # scripts/family_leaders_cy_vs_cnn.py
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path as _Path
+    sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
+
 import sys
 import csv
 import os
@@ -30,13 +35,15 @@ def split_cy_vs_cnn(rows: List[Dict[str, str]]):
     - Cy* models (cyclic CNNs)
     - regular CNN models
     """
+    from src.analysis.comparisons import family_key
+    seen = set()
     cy, cnn = [], []
     for r in rows:
-        fam = (r.get("family") or "").strip()
-        if not fam:
-            continue
-        # "Cy..." = cyclic models; others = standard CNNs
-        if fam.lower().startswith("cy"):
+        key = family_key(r)
+        if key in seen:
+            raise ValueError(f"Ambiguous family: {key}")
+        seen.add(key)
+        if key[0].startswith("cy"):
             cy.append(r)
         else:
             cnn.append(r)
@@ -47,7 +54,7 @@ def best_by_metric(rows: List[Dict[str, str]], metric_col: str) -> Optional[Dict
     """Return the row with the highest value in the given metric column."""
     best_row = None
     best_val = None
-    for r in rows:
+    for r in sorted(rows, key=lambda row: row["family"]):
         v = to_float(r, metric_col)
         if v is None:
             continue

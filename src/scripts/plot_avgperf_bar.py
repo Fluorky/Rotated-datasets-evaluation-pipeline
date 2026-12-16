@@ -3,6 +3,11 @@
 # -*- coding: utf-8 -*-
 
 from __future__ import annotations
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path as _Path
+    sys.path.insert(0, str(_Path(__file__).resolve().parents[2]))
+
 import csv, os, sys, argparse, re
 import matplotlib.pyplot as plt
 from matplotlib.patches import Patch
@@ -10,16 +15,9 @@ from matplotlib.patches import Patch
 # ---- Family detection & colors ---------------------------------------------
 
 def detect_family(name: str) -> str:
-    n = name.lower()
-    if re.search(r"\bcy[-_ ]?vgg", n) or "cyvgg19" in n:
-        return "CyVGG"
-    if re.search(r"\bvgg", n) or "vgg19" in n:
-        return "VGG"
-    if re.search(r"\bcy[-_ ]?resnet", n) or "cyresnet56" in n:
-        return "CyResNet"
-    if re.search(r"\bresnet", n) or "resnet56" in n:
-        return "ResNet"
-    return "Other"
+    from src.analysis.comparisons import architecture
+    return architecture(name).removesuffix('19').removesuffix('56')
+
 
 FAMILY_COLORS = {
     "CyVGG":    "#1f77b4",  # blue
@@ -32,27 +30,16 @@ FAMILY_COLORS = {
 # ---- IO ---------------------------------------------------------------------
 
 def load_rows(csv_path: str):
-    rows = []
-    with open(csv_path, newline="", encoding="utf-8") as f:
-        rdr = csv.DictReader(f)
-        has_robust = "robust_perf" in rdr.fieldnames  # check if robust_perf exists
-        for row in rdr:
-            try:
-                r = {
-                    "model": row["model"],
-                    "avg_perf": float(row["avg_perf"]),
-                    "time_s": float(row["time_s"]) if row.get("time_s") not in ("", None) else None,
-                    "robust_perf": None,
-                }
-                if has_robust and row.get("robust_perf") not in ("", None):
-                    r["robust_perf"] = float(row["robust_perf"])
-                rows.append(r)
-            except Exception:
-                pass
-    rows.sort(key=lambda r: r["avg_perf"], reverse=True)
-    return rows, has_robust
+    from pathlib import Path
+    from src.analysis.efficiency import read_report
+    path = Path(csv_path)
+    if path.name != "ranking_timeaware_avgperf.csv":
+        raise ValueError("Expected the V5.2 average performance ranking")
+    rows = read_report(path.parent)
+    for row in rows:
+        row["min_scenario_perf"] = float(row["min_scenario_perf"])
+    return sorted(rows, key=lambda row: (-row["avg_perf"], row["model"])), True
 
-# ---- Plotting ---------------------------------------------------------------
 
 def plot_avgperf(
     csv_path: str,
@@ -80,7 +67,7 @@ def plot_avgperf(
     labels = [(r["model"][len(strip_prefix):] if strip_prefix and r["model"].startswith(strip_prefix) else r["model"])
               for r in rows]
     avgp = [r["avg_perf"] for r in rows]
-    robp = [r["robust_perf"] for r in rows]
+    robp = [r["min_scenario_perf"] for r in rows]
     fams = [detect_family(r["model"]) for r in rows]
     colors = [family_colors.get(f, family_colors["Other"]) for f in fams]
 
@@ -112,8 +99,8 @@ def plot_avgperf(
             ys = [i for i, v in enumerate(robp) if v is not None]
             xs = [v for v in robp if v is not None]
             point_colors = [colors[i] for i in ys]
-            # ax.scatter(xs, ys, marker="o", s=18, label="robust_perf", c=point_colors)
-            ax.scatter(xs, ys, marker="o", s=18, label="robust_perf", c=point_colors, zorder=3)
+            # ax.scatter(xs, ys, marker="o", s=18, label="min_scenario_perf", c=point_colors)
+            ax.scatter(xs, ys, marker="o", s=18, label="min_scenario_perf", c=point_colors, zorder=3)
 
         ax.set_yticks(y, labels=labels)
         ax.tick_params(axis="y", labelsize=tick_font)
@@ -129,8 +116,8 @@ def plot_avgperf(
             xs = [i for i, v in enumerate(robp) if v is not None]
             ys = [v for v in robp if v is not None]
             point_colors = [colors[i] for i in xs]
-            # ax.scatter(xs, ys, marker="o", s=18, label="robust_perf", c=point_colors)
-            ax.scatter(xs, ys, marker="o", s=18, label="robust_perf", c=point_colors, zorder=3)
+            # ax.scatter(xs, ys, marker="o", s=18, label="min_scenario_perf", c=point_colors)
+            ax.scatter(xs, ys, marker="o", s=18, label="min_scenario_perf", c=point_colors, zorder=3)
 
         ax.set_xticks(x, labels=labels, rotation=30, ha="right")
         ax.tick_params(axis="x", labelsize=tick_font)
@@ -163,7 +150,7 @@ def plot_avgperf(
 # ---- CLI --------------------------------------------------------------------
 
 def parse_args(argv=None):
-    ap = argparse.ArgumentParser(description="Plot time-aware performance (avg_perf, robust_perf) colored by model family.")
+    ap = argparse.ArgumentParser(description="Plot time-aware performance (avg_perf, min_scenario_perf) colored by model family.")
     ap.add_argument("csv", help="ranking_timeaware_avgperf.csv")
     ap.add_argument("out", help="output PNG")
     ap.add_argument("--top-k", type=int, default=30)

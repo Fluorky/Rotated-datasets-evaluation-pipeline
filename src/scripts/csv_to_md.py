@@ -98,7 +98,11 @@ def quick_line_block(dataset: str, df: pd.DataFrame, precision: int = 3) -> str:
     for arch, act in pairs:
         sub = df[(df.get("arch") == arch) & (df.get("act") == act)]
         if sub.empty: continue
+        if len(sub) != 1:
+            raise ValueError(f"Ambiguous runs for {arch}/{act}")
         r = sub.iloc[0]
+        if r.get("comparison") != "paired_scenarios":
+            continue
         # accept either *_opt or *_optuna naming
         a_b = fmt(float(r.get("avg_base",  r.get("base_avg"))), precision)
         a_o = fmt(float(r.get("avg_opt",   r.get("opt_avg",  r.get("avg")))), precision)
@@ -106,9 +110,9 @@ def quick_line_block(dataset: str, df: pd.DataFrame, precision: int = 3) -> str:
         u_o = fmt(float(r.get("AUC_opt",   r.get("opt_auc",  r.get("AUC_theta")))), precision)
         w_b = fmt(float(r.get("worst_base",r.get("base_worst"))), precision)
         w_o = fmt(float(r.get("worst_opt", r.get("opt_worst", r.get("worst")))), precision)
-        d_avg = fmt(float(r.get("d_avg",   r.get("Δavg",   0.0))), precision)
-        d_auc = fmt(float(r.get("d_AUC",   r.get("ΔAUC",   0.0))), precision)
-        d_wst = fmt(float(r.get("d_worst", r.get("Δworst", 0.0))), precision)
+        d_avg = fmt(float(r.get("d_avg",   r.get("Δavg",   float("nan")))), precision)
+        d_auc = fmt(float(r.get("d_AUC",   r.get("ΔAUC",   float("nan")))), precision)
+        d_wst = fmt(float(r.get("d_worst", r.get("Δworst", float("nan")))), precision)
 
         label_arch = ARCH_LABEL.get(arch, arch)
         label_act  = ACT_LABEL.get(act, act)
@@ -149,7 +153,7 @@ def make_compact(df: pd.DataFrame, wrap_mode: str, precision: int, drop_run: boo
 
     # prefer compact column order
     cols_pref = [
-        "arch","act",
+        "arch","act","comparison","unit","protocol",
         "avg_opt","AUC_opt","worst_opt",
         "avg_base","AUC_base","worst_base",
         "d_avg","d_AUC","d_worst",

@@ -90,10 +90,21 @@ def rotate_images_by_angle(images: np.ndarray, angle: float) -> np.ndarray:
     return np.array(rotated_images)
 
 
-def rotate_images(images: np.ndarray, angle_range: Tuple[float, float]) -> np.ndarray:
+def rotate_images(
+    images: np.ndarray,
+    angle_range: Tuple[float, float],
+    rng: random.Random | None = None,
+) -> np.ndarray:
+    """Rotate every image by a uniformly sampled angle from ``angle_range``.
+
+    A caller-provided RNG keeps dataset generation deterministic without
+    mutating Python's process-global random state.
+    """
     rotated_images = []
     for img in images:
-        angle = random.uniform(*angle_range)
+        # Preserve the historical global-random behavior for direct callers,
+        # while allowing the preprocessing pipeline to inject an isolated RNG.
+        angle = rng.uniform(*angle_range) if rng is not None else random.uniform(*angle_range)
         pil_img = Image.fromarray(img)
         rotated_img = pil_img.rotate(angle)
         rotated_images.append(np.array(rotated_img, dtype=np.uint8))
@@ -134,8 +145,9 @@ def rotate_and_save_fixed_angle(input_path: str, output_path: str, angle: float)
 
     save_mnist_images(full_output_path, rotated_images, num_images, rows, cols)
 
-    # Copy corresponding label files
-    copy_labels_to_folders(Path(input_path).parent, Path(full_output_path).parent)
+    # Copy only the label file corresponding to this image split.
+    split = Path(output_path).name.replace("-images-idx3-ubyte", "")
+    copy_labels_to_folders(Path(input_path).parent, Path(full_output_path).parent, split=split)
 
     # Optional preview
     # plt.imshow(rotated_images[0], cmap='gray')
@@ -146,7 +158,14 @@ def rotate_and_save_fixed_angle(input_path: str, output_path: str, angle: float)
     print(f"Rotated {num_images} images by {angle}° and saved to '{full_output_path}'")
 
 
-def rotate_and_save_ranges(input_path: str, output_base: str, angle_ranges: list[tuple[int, int]], split: str):
+def rotate_and_save_ranges(
+    input_path: str,
+    output_base: str,
+    angle_ranges: list[tuple[int, int]],
+    split: str,
+    suffix: str = "-images-idx3-ubyte",
+    seed: int = 1337,
+):
     """
     Rotate an MNIST dataset using multiple angle ranges and save results to separate folders.
 
@@ -163,15 +182,16 @@ def rotate_and_save_ranges(input_path: str, output_base: str, angle_ranges: list
     :rtype: None
     """
     images, num_images, rows, cols = load_mnist_images(input_path)
+    rng = random.Random(seed)
 
     for angle_range in angle_ranges:
         print(angle_range)
         range_str = f"{angle_range[0]}-{angle_range[1]}"
-        output_result_path = f"{output_base}/rotated-{range_str}/{split}-images-idx3-ubyte"
+        output_result_path = f"{output_base}/rotated-{range_str}/{split}{suffix}"
 
-        rotated_images = rotate_images(images, angle_range)
+        rotated_images = rotate_images(images, angle_range, rng=rng)
         save_mnist_images(output_result_path, rotated_images, num_images, rows, cols)
-        copy_labels_to_folders(Path(input_path).parent, Path(output_result_path).parent)
+        copy_labels_to_folders(Path(input_path).parent, Path(output_result_path).parent, split=split)
 
         # Optional preview
         plt.imshow(rotated_images[0], cmap='gray')
@@ -182,7 +202,7 @@ def rotate_and_save_ranges(input_path: str, output_base: str, angle_ranges: list
         print(f"Saved {num_images} images rotated in range {angle_range}° to '{output_result_path}'")
 
 
-def copy_labels_to_folders(source_folder, target_folder):
+def copy_labels_to_folders(source_folder, target_folder, split: str | None = None):
     """
     Copy label files (train-labels and t10k-labels) from source_folder to each folder in target_folders.
 
@@ -190,24 +210,33 @@ def copy_labels_to_folders(source_folder, target_folder):
         source_folder (str): Path to the folder where label files are located.
         target_folder (str): List of target folder paths to copy labels into.
     """
-    label_files = [
-        ("test-labels-idx1-ubyte",),
-        ("t10k-labels-idx1-ubyte",),
-        ("train-labels-idx1-ubyte",),
-    ]
+    if split is None:
+        requested = {
+            "train": ["train-labels-idx1-ubyte"],
+            "test": ["test-labels-idx1-ubyte", "t10k-labels-idx1-ubyte"],
+        }
+    elif split == "train":
+        requested = {"train": ["train-labels-idx1-ubyte"]}
+    elif split == "test":
+        requested = {"test": ["test-labels-idx1-ubyte", "t10k-labels-idx1-ubyte"]}
+    else:
+        raise ValueError(f"Unsupported split for IDX labels: {split!r}")
 
-    for filenames in label_files:
-        for name in filenames:
-            src = Path(source_folder) / name
-            if src.exists():
-                if "t10k" in name:
-                    dst = Path(target_folder) / name.replace("t10k", "test")
-                else:
-                    dst = Path(target_folder) / name
-                os.makedirs(target_folder, exist_ok=True)
-                shutil.copy2(src, dst)
-                print(f"✅ Copied {src.name} → {dst.name}")
-                break
+    for output_split, candidates in requested.items():
+        source = next(
+            (Path(source_folder) / name for name in candidates if (Path(source_folder) / name).exists()),
+            None,
+        )
+        if source is None:
+            raise FileNotFoundError(
+                f"Missing label file for split={output_split!r} in {source_folder}. "
+                f"Expected one of: {', '.join(candidates)}"
+            )
+
+        destination = Path(target_folder) / f"{output_split}-labels-idx1-ubyte"
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination)
+        print(f"✅ Copied {source.name} → {destination.name}")
 
 
 
@@ -275,7 +304,7 @@ def generate_train_test_scenarios(
     Ensures 'dataset_mnist_non_rotated' and the training set itself are included in the test list.
     Adds random diverse test sets (up to `max_tests` in total).
     """
-    random.seed(seed)
+    rng = random.Random(seed)
 
     # Recursively find all directories in the merged_datasets_dir
     all_sets = []
@@ -290,16 +319,48 @@ def generate_train_test_scenarios(
 
     result = {}
 
+    relative_sets = [
+        os.path.relpath(path, merged_datasets_dir).replace("\\", "/")
+        for path in all_sets
+    ]
+    non_rotated_sets = [
+        name
+        for name in relative_sets
+        if Path(name).name.startswith("dataset_") and "non_rotated" in Path(name).name
+    ]
+    if not non_rotated_sets:
+        raise ValueError(
+            "No baseline non-rotated dataset directory was found while generating scenarios."
+        )
+    if len(non_rotated_sets) > 1:
+        raise ValueError(
+            "Expected exactly one baseline non-rotated dataset directory, found: "
+            + ", ".join(non_rotated_sets)
+        )
+    baseline_set = non_rotated_sets[0]
+
     for train_set in all_sets:
         # Normalize train set path for dictionary key
         train_set_name = os.path.relpath(train_set, merged_datasets_dir).replace("\\", "/")
 
-        # Base tests always include the non-rotated dataset and the training set itself
-        base_tests = {train_set_name}
+        # Base tests always include the non-rotated dataset and the training set itself.
+        base_tests = [train_set_name]
+        if baseline_set != train_set_name:
+            base_tests.append(baseline_set)
+
+        if max_tests < len(base_tests):
+            raise ValueError(
+                f"max_tests={max_tests} is too small for train_set={train_set_name!r}; "
+                f"at least {len(base_tests)} tests are required to include the training "
+                "set and the non-rotated baseline."
+            )
 
         # Generate a random selection of additional test sets
-        candidates = [os.path.relpath(s, merged_datasets_dir).replace("\\", "/") for s in all_sets if s != train_set]
-        random.shuffle(candidates)
+        candidates = [
+            name for name in relative_sets
+            if name not in base_tests
+        ]
+        rng.shuffle(candidates)
 
         # Create the final list of test sets
         selected_tests = list(base_tests)
@@ -311,8 +372,11 @@ def generate_train_test_scenarios(
         # Sort for consistency and assign to result
         result[train_set_name] = sorted(selected_tests)
 
+    from src.analysis.rotation_metrics import validate_scenario_config
+    validate_scenario_config(result)
+
     # Save to JSON file
-    with open(output_json_path, "w") as f:
+    with open(output_json_path, "w", encoding="utf-8") as f:
         json.dump(result, f, indent=2)
     print(f"✅ Train-test scenarios saved to {output_json_path}")
 
@@ -400,13 +464,18 @@ def _rotate_batch_nchw(X: np.ndarray, angle_deg: float) -> np.ndarray:
     return out
 
 def rotate_and_save_fixed_angle_npy(
-    images_in: str, labels_in: str, out_dir: str, split: str, angle: float
+    images_in: str,
+    labels_in: str,
+    out_dir: str,
+    split: str,
+    angle: float,
+    overwrite: bool = False,
 ) -> None:
     """
     NPY: rotate all images by a fixed angle, write split_{images,labels}.npy.
     """
     images_out, labels_out = _npy_out_paths(out_dir, split)
-    if os.path.exists(images_out) and os.path.exists(labels_out):
+    if os.path.exists(images_out) and os.path.exists(labels_out) and not overwrite:
         print(f"⏩ Skipping existing: {out_dir}/{split} (angle {angle}°)")
         return
     X, y = _load_npy_pair(images_in, labels_in)
@@ -421,7 +490,13 @@ def rotate_and_save_fixed_angle_npy(
     _save_npy_pair(images_out, labels_out, Xr_save, y)
 
 def rotate_and_save_ranges_npy(
-    images_in: str, labels_in: str, base_out: str, split: str, ranges: List[Tuple[int, int]], seed: int = 1337
+    images_in: str,
+    labels_in: str,
+    base_out: str,
+    split: str,
+    ranges: List[Tuple[int, int]],
+    seed: int = 1337,
+    overwrite: bool = False,
 ) -> None:
     """
     NPY: for each range [a,b), create folder rotated-a-b and rotate each sample by
@@ -436,7 +511,7 @@ def rotate_and_save_ranges_npy(
         out_dir = os.path.join(base_out, f"rotated-{a}-{b}")
         images_out, labels_out = _npy_out_paths(out_dir, split)
 
-        if os.path.exists(images_out) and os.path.exists(labels_out):
+        if os.path.exists(images_out) and os.path.exists(labels_out) and not overwrite:
             print(f"⏩ Skipping existing range {a}-{b}° for {split}")
             continue
         os.makedirs(out_dir, exist_ok=True)
@@ -454,16 +529,30 @@ def rotate_and_save_ranges_npy(
         images_out, labels_out = _npy_out_paths(out_dir, split)
         _save_npy_pair(images_out, labels_out, Xr_save, y)
 
-def merge_npy_dirs(input_dirs: List[str], out_dir: str, splits: List[str]) -> None:
+def merge_npy_dirs(
+    input_dirs: List[str],
+    out_dir: str,
+    splits: List[str],
+    overwrite: bool = False,
+) -> None:
     """
     Concatenate NPY (images, labels) across multiple source dirs for each split.
     Expects each dir to contain split_images.npy and split_labels.npy.
     """
-    if os.path.exists(out_dir):
-        print(f"⏩ Skipping merge: {out_dir} already exists.")
-        return
     os.makedirs(out_dir, exist_ok=True)
     for split in splits:
+        images_out = os.path.join(out_dir, f"{split}_images.npy")
+        labels_out = os.path.join(out_dir, f"{split}_labels.npy")
+        output_exists = (os.path.exists(images_out), os.path.exists(labels_out))
+        if all(output_exists) and not overwrite:
+            print(f"⏩ Skipping existing NPY merge: {out_dir}/{split}")
+            continue
+        if any(output_exists) and not overwrite:
+            raise RuntimeError(
+                f"Partial NPY merge output exists for {out_dir}/{split}; "
+                "delete it or rerun with overwrite=True."
+            )
+
         xs, ys = [], []
         for d in input_dirs:
             xi = os.path.join(d, f"{split}_images.npy")
@@ -478,5 +567,5 @@ def merge_npy_dirs(input_dirs: List[str], out_dir: str, splits: List[str]) -> No
             continue
         X_cat = np.concatenate(xs, axis=0)
         y_cat = np.concatenate(ys, axis=0)
-        np.save(os.path.join(out_dir, f"{split}_images.npy"), X_cat)
-        np.save(os.path.join(out_dir, f"{split}_labels.npy"), y_cat)
+        np.save(images_out, X_cat)
+        np.save(labels_out, y_cat)

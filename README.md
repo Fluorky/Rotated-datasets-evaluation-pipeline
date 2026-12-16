@@ -1,142 +1,452 @@
-# MasterThesis
+# Rotated Datasets Evaluation Pipeline
 
-# Rotationally Invariant Neural Networks
+## V5.3 scientific exports
+
+Read [metric definitions](METRIC_DEFINITIONS.md), [historical regression](HISTORICAL_REGRESSION.md), [class validation](MACRO_VALIDATION.md) and [numerical changes](NUMERIC_CHANGES.md). Run Windows Python with -X utf8. New matrices mark the top-left cell train/test. Use --legacy-train-rows for a blank corner only after confirming the orientation. The Python generate compatibility API assumes training rows for legacy callers. For strict input set legacy_train_rows=False. For transform plots prefer a verified report directory. Summary CSV comparisons require matching dataset, metric micro, protocol historical_midpoint, population identifier, unit fraction and aggregation mean_of_model_metrics.
+
+Use fresh output directories. Learning curves and new accuracy matrix CSVs use fractions. Training accuracy can be absent. For historical percentage matrices explicitly select percent in the command below. Scenario heatmaps and fixed-angle pair means answer different questions.
+
+```sh
+python -m src.scripts.heatmaps_and_plots_generator matrix.csv fresh_output --unit fraction
+```
+
+Publication curves use the historical broad panel and a 15-degree step. Matched panels are diagnostic and Fixed30 is supplementary. See [V5.3 validation](AUDIT_V5_3.md) for eligibility and metric definitions.
+
+Paired Optuna comparisons require a trusted sibling <run>.protocol.json with dataset, arch, transform, metric "micro", protocol "historical_midpoint", step 15, aggregation "scenario_mean", baseline_snapshot and sha256 of the log. Supply the corresponding V5.2 database and snapshot. Only use declarations backed by experiment records. Undocumented historical runs remain legacy/unverified. Family averages are descriptive.
+
+This repository contains a research artifact for generating rotated image dataset variants and evaluating CNN/CyCNN models across rotation-based train-test scenarios.
+
+It supports dataset preparation, fixed-angle and angle-range rotations, train/test scenario generation, log ingestion, confusion-matrix analysis, ranking generation, and result visualization.
 
 ## Overview
-This project explores **rotationally invariant convolutional neural networks (CNNs)**, addressing the lack of established architectures that maintain invariance to rotational transformations in image processing. The work is based on recent advancements in deep learning and aims to analyze the efficiency of novel architectures proposed in scientific literature.
 
-## Objectives
-- Develop an enriched dataset by incorporating various rotated versions of images (e.g., traffic signs, letters).
-- Implement new rotationally invariant architectures using **PyTorch** 
-- Compare the performance of these architectures against traditional CNNs on the enhanced dataset.
+The project focuses on evaluating how image classification models behave under rotation-based data transformations.
 
-## Technologies Used
-- **Programming Language:** Python
-- **Machine Learning Frameworks:**
-  - **PyTorch** – Flexible framework for prototyping and training deep learning models.
-  - **Rotationally Invariant CNN Architectures** – Based on research such as *General E(2)-Equivariant Steerable CNNs* ([reference](https://arxiv.org/pdf/2007.10588.pdf)).
-- **GPU Acceleration:** Utilizing **NVIDIA GPUs** to accelerate deep learning computations through CUDA.
-- **Containerization:** **Docker** for environment isolation, ensuring reproducibility and ease of collaboration.
+The repository supports the following workflow:
 
+1. Prepare image datasets.
+2. Generate fixed-angle and angle-range rotated variants.
+3. Build train/test scenario configurations.
+4. Ingest and validate experiment logs.
+5. Analyze confusion matrices and evaluation results.
+6. Generate heatmaps, learning curves, rankings, and model summaries.
 
+The code is intended for experiments involving standard CNN models and rotation-aware or rotation-related architectures such as CyCNN variants.
 
-# CyCNN - Local Installation Guide (No Docker)
+## What this repository contains
 
-This is a step-by-step guide for running the [CyCNN-Enhanced](https://github.com/Fluorky/CyCNN-Enhanced) project **without Docker**, using a local Python environment.
+- Dataset preparation utilities for MNIST, GTSRB, GTSRB_RGB, and LEGO-like datasets.
+- Rotation pipeline for fixed-angle and angle-range dataset variants.
+- Train/test scenario generation for rotated and merged datasets.
+- Experiment log ingestion and validation.
+- SQLite-based storage of experiment metadata and results.
+- Confusion matrix analysis.
+- Accuracy heatmap generation.
+- Learning curve generation.
+- Optuna experiment analysis.
+- Best-model ranking and summary generation.
+- Core tests for result logic, parser behavior, dataset conversion, and pipeline safety.
 
----
+## Repository structure
 
-## 🔧 Requirements
-
-- Python 3.9 or higher, Python 3.10 *(recommended)*
-- pip & virtualenv *(optional but recommended)*
-- Git
-- NVIDIA GPU (CUDA 11.x for GPU acceleration)
-
----
-
-## Setup
-
-### 1. Clone the Repository
-
-```bash
-git clone https://github.com/mcrl/CyCNN.git
-cd CyCNN
+```text
+.
+├── .github/workflows/          # GitHub Actions CI
+├── configs/
+│   └── scenarios/              # Train/test scenario JSON files
+├── dataset/                    # Dataset files and generated dataset variants
+├── results/                    # Logs, databases, plots, heatmaps, and summaries
+├── src/
+│   ├── analysis/               # Result analysis, log ingestion, matrices, plots
+│   ├── datasets/               # Dataset preparation utilities
+│   ├── pipelines/              # Dataset rotation and scenario-generation pipeline
+│   ├── scripts/                # Additional plotting/export scripts
+│   └── utils/                  # Shared helpers
+├── tests/                      # Core tests for result logic and pipeline safety
+├── main.py                     # CLI entrypoint wrapper
+├── requirements.txt            # Runtime dependencies
+├── requirements-dev.txt        # Test/development dependencies
+├── CITATION.cff                # Machine-readable citation metadata
+├── LICENSE
+└── README.md
 ```
 
-### 2. Create a Virtual Environment
+## Supported datasets
 
-```bash
-python3 -m venv venv
-source venv/bin/activate  # Windows: venv\Scripts\activate
+The repository was designed around experiments on:
+
+- MNIST
+- GTSRB
+- GTSRB_RGB
+- LEGO-like image datasets
+
+Some datasets or derived files may be included directly in the repository, while others may need to be downloaded or prepared separately depending on the experiment.
+
+## Dataset variants
+
+The rotation pipeline can generate multiple types of dataset variants, including:
+
+- non-rotated baseline datasets
+- fixed-angle rotations, for example 30°, 45°, 60°, etc.
+- angle-range rotations, for example 0–30°, 30–60°, etc.
+- merged datasets combining multiple fixed-angle or angle-range variants
+- train/test scenario JSON files used for systematic evaluation
+
+Example generated variants may include names such as:
+
+```text
+rotated-30
+rotated-45
+rotated-0-30
+merged_fixed_30
+merged_fixed_45
+merged_range_full_0_360
+merged_range_full_0_360_plus_non_rotated
 ```
 
-### 3. Install Dependencies
+## Installation
 
-Create a `requirements.txt` file:
+Python 3.12 is recommended for the current public artifact and CI configuration.
 
-```txt
-torch==1.0.1
-torchvision==0.2.2
-scikit-learn
-pandas
-matplotlib
-scipy
-```
-
-Then install:
+Clone the repository:
 
 ```bash
+git clone https://github.com/Fluorky/Rotated-datasets-evaluation-pipeline.git
+cd Rotated-datasets-evaluation-pipeline
+```
+
+Optionally create a virtual environment. On Linux/macOS:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+```
+
+On Windows PowerShell:
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+
+Install dependencies:
+
+```bash
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
----
-
-## Prepare Dataset
-
-CyCNN uses the **MNIST-C** dataset. Clone it and move it to the `data/` directory:
+For development and tests:
 
 ```bash
-git clone https://github.com/google-research/mnist-c.git
-mv mnist-c data/
+pip install -r requirements-dev.txt
 ```
 
----
+If you use GPU-based model training or evaluation, make sure that your PyTorch installation matches your CUDA version.
 
-## Run the Model
+## Usage
 
-### Train a Model
+The repository exposes a Typer-based CLI. The recommended entrypoint is:
 
 ```bash
-python main.py --train --model=cyvgg19 --dataset=mnist --polar-transform=linearpolar
+python main.py --help
 ```
 
-Example Output:
-```
-configuration:  {'model': 'cyvgg19', 'train': True, 'test': False, 'polar_transform': 'linearpolar', 'augmentation': None, 'data_dir': './data', 'batch_size': 128, 'num_epochs': 9999999, 'lr': 0.05, 'dataset': 'mnist', 'redirect': False, 'early_stop_epochs': 15, 'test_while_training': False}
-Using device:  cuda
-1 devices available
-# Parameters: 20559.2K
-54000 Train data. 6000 Validation data. 10000 Test data.
-===> Training mnist-cyvgg19-linearpolar begin
-[Epoch 0] Train Loss: 0.508112
-[Epoch 0] Validation loss: 0.1685, Accuracy: 5669/6000 (94.48%)
-Saving model checkpoint to saves/mnist-cyvgg19-linearpolar.pt
-...
-[Epoch 52] Train Loss: 0.000117
-[Epoch 52] Validation loss: 0.0367, Accuracy: 5966/6000 (99.43%)
-Training Done!
-```
-
-### Evaluate a Model
+You can also run the CLI module directly:
 
 ```bash
-python main.py --test --model=cyvgg19 --dataset=mnist --polar-transform=linearpolar
+python -m src.cli --help
 ```
 
-Example Output:
-```
-configuration:  {'model': 'cyvgg19', 'train': False, 'test': True, 'polar_transform': 'linearpolar', 'augmentation': None, 'data_dir': './data', 'batch_size': 128, 'num_epochs': 9999999, 'lr': 0.05, 'dataset': 'mnist', 'redirect': False, 'early_stop_epochs': 15, 'test_while_training': False}
-Using device:  cuda
-1 devices available
-# Parameters: 20559.2K
-54000 Train data. 6000 Validation data. 10000 Test data.
-===> Testing mnist-cyvgg19-linearpolar with rotated dataset begin
-Test loss: 1.0565, Accuracy: 8343/10000 (83.43%)
+### Analyze logs and generate heatmaps
+
+```bash
+python main.py analyze \
+  --dataset MNIST \
+  --logs-dir results/log_files_from_slave/logs \
+  --output-dir results/heatmaps
 ```
 
----
+### V5.2 experiment ingestion and efficiency reports
 
-## Outputs
+Run from the repository root. Supply the parent of the json_* directories, an explicit panel and a new database. The source must stay unchanged during ingestion. The command prints a snapshot digest. Each export needs a fresh output directory.
 
-- Trained models: `saves/`
-- Performance plots: `plots/`
+```bash
+python main.py ingest --root /mnt/d/MasterThesisLogsAll/MasterThesisLogsAll --panel publication --dataset GTSRB_RGB --metric micro --db panel52.db
+python main.py efficiency --db panel52.db --snapshot "<returned-digest>" --out reports52/GTSRB_RGB/micro --top-n 50 --alpha 0.70
+python -m src.scripts.plot_perf_vs_time_scatter reports52/GTSRB_RGB/micro reports52/GTSRB_RGB/cost.png GTSRB_RGB
+```
 
----
+On Windows use the native archive root, for example `D:\MasterThesisLogsAll\MasterThesisLogsAll`. Select `ryzen` separately. The former WSL synchronization options are retired. Read [SQLite migration](SQLITE_V5_2.md) before using `--replace`. Preserve the existing V5 database. The matrix-analyzer CLI now runs quality-only with a separate database. Use the commands above for all efficiency claims.
 
-## Notes
+An eligible configuration needs one unambiguous training artifact, valid consecutive epochs, one positive finite duration per epoch, matching training save and evaluation load paths and consistent output identity for every matrix. Unknown timing leaves quality available. The archive establishes path-level linkage only. A log hash does not verify checkpoint contents.
 
-- Code may require minor fixes for newer PyTorch versions (e.g., deprecation of `Variable`).
-- Ensure that data tensors and weights are of the same dtype.
+- `time_s` is the sum of recorded epoch seconds. Hardware, overhead and GPU synchronization require independent evidence.
+- `avg_perf` is the arithmetic mean of scenario accuracies divided by time_s. `min_scenario_perf` uses the minimum scenario and `trimmed_mean_perf` trims floor(0.1 × n) values at each end.
+- Both balanced scores normalize within the eligible cohort. The mixed score combines mean accuracy and avg_perf. The per-time score combines avg_perf and trimmed_mean_perf. Alpha in [0,1] weights the first component. CSVs include all eligible rows and top_n limits display only.
+- Plot loaders validate manifest digests, exact experiment keys and avg_perf with absolute tolerance 1e-12. For plot_delta_log_minus_linear, supply a V5.2 report directory for verified efficiency or a legacy summary for quality only.
 
----
+See [V5.2 validation](AUDIT_V5_2.md). Historical midpoint remains the primary publication protocol and Fixed30 remains supplementary.
+
+### Check training and test logs
+
+```bash
+python main.py check-logs \
+  --train "<path-to-training-logs>" \
+  --test "<path-to-test-logs>"
+```
+
+### Analyze confusion matrices
+
+```bash
+python main.py matrix-analyzer \
+  --cm-root "<path-to-confusion-matrix-root>" \
+  --db results/db/experiment_logs.db \
+  --dataset MNIST \
+  --metric micro
+```
+
+Useful optional flags:
+
+```bash
+--metric micro
+--metric macro
+--theta-step 15
+--alpha 0.70
+--top-n 50
+--per-class-angles
+--by-delta
+--clear
+```
+
+### V5 integrity and publication regeneration
+
+See [V5_INTEGRITY.md](V5_INTEGRITY.md) for the numerical protocol, snapshot import safety, output compatibility and migration instructions. `--clear` permits intentional replacement by a smaller source snapshot; without it, missing stored pairs cause an error. Invalid/empty input never clears existing evaluation data. Use a fresh database for forensic analyses and fresh output directories for publication exports.
+
+```bash
+python -m src.scripts.regenerate_rotation_results \
+  --cm-root "<path-to-confusion-matrix-root>" \
+  --dataset GTSRB_RGB \
+  --out results/publication_v5/GTSRB_RGB
+```
+
+Historical midpoint remains a scenario proxy; Fixed30 is a separate sensitivity protocol. Missing angular observations are not imputed. Use newly generated CSVs, not legacy curves.
+
+### Generate learning curves
+
+```bash
+python main.py learning-curves \
+  --dataset MNIST \
+  --logs-dir results/log_files_from_slave/logs \
+  --output-dir results/plots
+```
+
+### Analyze Optuna logs
+
+```bash
+python main.py optuna-analyze \
+  --dataset MNIST \
+  --optuna-logs "<path-to-optuna-logs>" \
+  --output-dir results
+```
+
+### Summarize best models
+
+```bash
+python main.py best-models \
+  --dataset MNIST \
+  --results-dir results/heatmaps
+```
+
+### Generate rotated datasets and scenarios
+
+```bash
+python main.py preprocess \
+  --dataset MNIST \
+  --base-dir dataset \
+  --format ubyte \
+  --max-tests 2000 \
+  --seed 42
+```
+
+Random angle-range generation and scenario sampling are deterministic for a
+given seed. Existing complete outputs are skipped by default. To intentionally
+regenerate them, add:
+
+```bash
+--overwrite
+```
+
+## Running the rotation pipeline
+
+The rotation pipeline is implemented in:
+
+```text
+src/pipelines/rotation_pipeline.py
+```
+
+Example usage from Python:
+
+```bash
+python - <<'PY'
+from src.pipelines.rotation_pipeline import run_pipeline
+
+run_pipeline(
+    base_dir="dataset/MNIST",
+    dataset_name="dataset_mnist_non_rotated",
+    dataset_key="MNIST",
+    merged_dir_name="merged_datasets",
+    max_tests=2000,
+    file_format="ubyte",
+    seed=42,
+)
+PY
+```
+
+Adjust `base_dir`, `dataset_name`, `dataset_key`, and `file_format` for the dataset you want to process.
+
+By default, the pipeline avoids overwriting complete existing outputs and rejects partial outputs. Use `--overwrite` (CLI) or `overwrite=True` (Python) only when you intentionally want to regenerate outputs.
+
+## Results and outputs
+
+Depending on the command, outputs may be written to:
+
+```text
+results/db/
+results/heatmaps/
+results/plots/
+results/exports/
+results/log_files_from_slave/
+```
+
+Common output types include:
+
+- SQLite experiment databases
+- CSV summaries
+- accuracy matrices
+- confusion-matrix-derived rankings
+- learning curves
+- Optuna plots
+- heatmaps
+- best-model summaries
+
+## Testing
+
+The repository includes core tests for result logic and pipeline safety.
+
+Install the development dependencies first (this includes `pytest-cov`):
+
+```bash
+pip install -r requirements-dev.txt
+```
+
+Run tests locally:
+
+```bash
+python -m pytest -q
+```
+
+Run the same coverage gate used by CI:
+
+```bash
+python -m pytest --cov=src --cov-report=term-missing --cov-fail-under=90 -q
+```
+
+The tests focus on the parts of the repository most likely to affect scientific results:
+
+- micro and macro accuracy from confusion matrices
+- zero-support class handling in macro accuracy
+- dataset and metric scoping in SQLite evaluation rows
+- matrix ingestion from `confusion_matrix.npy`
+- rotation interval parsing and Δθ binning
+- log parsing for training and test logs
+- rotation pipeline input validation, orchestration, merge presets, and overwrite safety
+- IDX/NPY load, rotation, merge, shape, and partial-output behavior
+- SQLite DB-handler CRUD/overwrite/error paths and analyzer report exports
+- log-ingestion dispatch and plot export
+- GTSRB_RGB conversion and corrupt-image validation
+
+## Project status
+
+[![Tests](https://github.com/Fluorky/Rotated-datasets-evaluation-pipeline/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/Fluorky/Rotated-datasets-evaluation-pipeline/actions/workflows/ci.yml)
+
+This repository includes automated smoke tests and core logic tests for metric computation, log parsing, dataset/metric scoping, rotation-angle parsing, database ingestion, and preprocessing safeguards.
+
+## Reproducibility notes
+
+This repository contains research code used for dataset generation and experimental analysis.
+
+Some paths, logs, datasets, or generated artifacts may depend on the local experimental environment used during the original work.
+
+For reproducible use, check and adjust:
+
+- dataset paths
+- log paths
+- database paths
+- CUDA/PyTorch versions
+- available generated dataset variants
+- train/test scenario JSON files
+- local paths passed through CLI arguments
+- preprocessing seed (`--seed`; default: `42`)
+
+The preprocessing pipeline uses deterministic random seeds for angle-range
+rotations and train/test scenario sampling. Keep the seed together with the
+experiment configuration when publishing or reproducing results.
+
+The recommended workflow is to keep raw data, generated datasets, logs, and result artifacts clearly separated and document any experiment-specific paths before running analyses.
+
+## Relationship to CyCNN
+
+This repository is not a standalone reimplementation of CyCNN.
+
+It contains dataset preparation, rotation, evaluation, and analysis utilities used around CNN/CyCNN-style experiments. If your experiment depends on an external CyCNN implementation, install and configure that project separately, then use this repository to prepare rotated datasets and analyze experiment outputs.
+
+## Datasets and licensing
+
+This repository may include dataset files, generated dataset variants, experiment outputs, and analysis artifacts used during the research workflow.
+
+These files are kept in the repository to preserve the original experimental artifact structure. The MIT License in this repository applies only to the original source code, scripts, configuration files, and project-specific documentation authored for this project. It does **not** relicense external datasets, third-party data, pre-trained models, or files derived from external datasets.
+
+Such materials remain subject to their original licenses, terms of use, attribution requirements, and citation requirements.
+
+### Dataset provenance
+
+The project uses or refers to the following datasets and derived variants:
+
+| Dataset | Usage in this repository | Source / provenance | Licensing note |
+|---|---|---|---|
+| MNIST | Baseline image classification dataset and source for rotated variants. | MNIST handwritten digit database. | Not relicensed by this repository. |
+| GTSRB | Traffic sign classification dataset and source for rotated variants. | German Traffic Sign Recognition Benchmark. | Not relicensed by this repository. |
+| GTSRB_RGB | RGB-formatted GTSRB-derived variant. | Derived from GTSRB preprocessing. | Inherits GTSRB restrictions. |
+| LEGO-like data | Image classification dataset used for rotation experiments. | Project-specific or third-party image data. | Verify original source terms. |
+| Rotated variants | Fixed-angle, angle-range, and merged variants. | Generated by this pipeline. | Inherit source dataset restrictions. |
+
+### Generated artifacts
+
+This repository may also contain generated files such as:
+
+- rotated dataset variants
+- merged train/test datasets
+- train/test scenario files
+- experiment logs
+- SQLite result databases
+- confusion matrices
+- plots, heatmaps, rankings, and summary tables
+
+These artifacts are included for research transparency and reproducibility. Their reuse may still be restricted if they contain, encode, transform, or derive from external datasets.
+
+### User responsibility
+
+Users of this repository are responsible for ensuring that they have the appropriate rights to download, use, modify, redistribute, and publish any dataset or dataset-derived artifact.
+
+If you use this repository in academic work, please cite the relevant original dataset papers or sources in addition to citing this repository or the associated publication.
+
+## Citation
+
+Citation metadata is provided in [`CITATION.cff`](CITATION.cff). 
+
+If this repository is used in academic work, please cite the related publication or thesis when available, and use the metadata from `CITATION.cff` for citing this software artifact.
+
+## License
+
+This repository is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
