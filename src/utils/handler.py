@@ -13,70 +13,20 @@ import numpy as np
 import cv2
 
 
-def merge_ubyte_files(folders, output_folder):
-    os.makedirs(output_folder, exist_ok=True)
-
-    files_to_merge = [
-        (["train-images-idx3-ubyte"], "train-images-idx3-ubyte", 16, ">IIII"),
-        (["train-labels-idx1-ubyte"], "train-labels-idx1-ubyte", 8, ">II"),
-        (["test-images-idx3-ubyte", "t10k-images-idx3-ubyte"], "test-images-idx3-ubyte", 16, ">IIII"),
-        (["test-labels-idx1-ubyte", "t10k-labels-idx1-ubyte"], "test-labels-idx1-ubyte", 8, ">II"),
-    ]
-
-    for candidate_names, output_name, header_size, header_fmt in files_to_merge:
-        merged_body = b""
-        total_samples = 0
-        header_data = None
-
-        for folder in folders:
-            file_path = None
-            for name in candidate_names:
-                path = Path(folder) / name
-                if path.exists():
-                    file_path = path
-                    break
-
-            if not file_path:
-                print(f"Missing: none of {candidate_names} in {folder}")
-                continue
-
-            with open(file_path, "rb") as f:
-                header = f.read(header_size)
-                body = f.read()
-
-                if header_data is None:
-                    header_data = list(struct.unpack(header_fmt, header))
-
-                if "images" in output_name:
-                    rows, cols = header_data[-2], header_data[-1]
-                    sample_size = rows * cols
-                else:
-                    sample_size = 1
-
-                samples = len(body) // sample_size
-                total_samples += samples
-                merged_body += body
-
-        if header_data is not None:
-            header_data[1] = total_samples
-            new_header = struct.pack(header_fmt, *header_data)
-            output_path = Path(output_folder) / output_name
-            with open(output_path, "wb") as f:
-                f.write(new_header)
-                f.write(merged_body)
-            print(f"Merged {output_name} → {output_path} (samples: {total_samples})")
+def merge_ubyte_files(folders, output_folder, overwrite=False):
+    """Strictly merge complete IDX pairs in the supplied source order."""
+    from src.utils.dataset_artifacts import merge_pairs
+    merge_pairs(list(folders), output_folder, ['train','test'], 'ubyte', overwrite=overwrite)
 
 
 def load_mnist_images(filename: str) -> Tuple[np.ndarray, int, int, int]:
-    """Loads MNIST images from an IDX3-UBYTE file."""
-    with open(filename, 'rb') as f:
-        # Read the header information
-        magic, num_images, rows, cols = struct.unpack(">IIII", f.read(16))
-
-        # Read the image data
-        images = np.frombuffer(f.read(), dtype=np.uint8).reshape(num_images, rows, cols)
-
-    return images, num_images, rows, cols
+    """Read an IDX3 file only after validating its complete header and payload."""
+    from src.utils.dataset_artifacts import idx_header
+    _, n, rows, cols = idx_header(filename, True)
+    with open(filename,'rb') as stream:
+        stream.seek(16)
+        images = np.frombuffer(stream.read(), dtype=np.uint8).reshape(n, rows, cols)
+    return images, n, rows, cols
 
 
 def rotate_images_by_angle(images: np.ndarray, angle: float) -> np.ndarray:
@@ -122,84 +72,51 @@ def save_mnist_images(filename: str, images: np.ndarray, num_images: int, rows: 
         f.write(images.tobytes())
 
 
-def rotate_and_save_fixed_angle(input_path: str, output_path: str, angle: float):
-    """
-    Rotate an MNIST dataset by a fixed angle and save the result to a specified path.
-
-    :param input_path: Path to the original MNIST image file.
-    :type input_path: str
-    :param output_path: Path where the rotated images will be saved.
-    :type output_path: str
-    :param angle: Angle in degrees by which to rotate each image.
-    :type angle: float
-
-    :return: None
-    """
-    images, num_images, rows, cols = load_mnist_images(input_path)
-    rotated_images = rotate_images_by_angle(images, angle)
-
-    # Compose full output path including angle folder and filename
-    angle_folder = f"rotated-{angle}"
-    full_output_path = os.path.join(os.path.dirname(os.path.dirname(output_path)), angle_folder,
-                                    os.path.basename(output_path))
-
-    save_mnist_images(full_output_path, rotated_images, num_images, rows, cols)
-
-    # Copy only the label file corresponding to this image split.
-    split = Path(output_path).name.replace("-images-idx3-ubyte", "")
-    copy_labels_to_folders(Path(input_path).parent, Path(full_output_path).parent, split=split)
-
-    # Optional preview
-    # plt.imshow(rotated_images[0], cmap='gray')
-    plt.title(f"Rotated Image (angle={angle}°)")
-    plt.axis("off")
-    # plt.show()
-
-    print(f"Rotated {num_images} images by {angle}° and saved to '{full_output_path}'")
+def rotate_and_save_fixed_angle(input_path: str, output_path: str, angle: float, overwrite=False):
+    """Generate and validate an IDX fixed-angle image/label pair."""
+    from src.utils.dataset_artifacts import (Evidence, idx_labels_for_image, inspect_pair,
+        publish_pair)
+    if not np.isfinite(angle) or not 0 <= angle <= 360:
+        raise ValueError('Invalid rotation angle')
+    split = Path(output_path).name.removesuffix('-images-idx3-ubyte')
+    source = inspect_pair(input_path, idx_labels_for_image(input_path,split), 'ubyte')
+    evidence = Evidence([source]);contract = evidence.contract('fixed',split=split,angle=angle,format='ubyte')
+    folder = Path(output_path).parent.parent / f'rotated-{angle}'
+    def writer(a,b):
+        images,n,rows,cols=load_mnist_images(input_path)
+        save_mnist_images(str(a),rotate_images_by_angle(images,angle),n,rows,cols)
+        shutil.copyfile(source.labels,b)
+    publish_pair(folder,split,'ubyte',evidence,contract,writer,overwrite=overwrite)
 
 
-def rotate_and_save_ranges(
-    input_path: str,
-    output_base: str,
-    angle_ranges: list[tuple[int, int]],
-    split: str,
-    suffix: str = "-images-idx3-ubyte",
-    seed: int = 1337,
-):
-    """
-    Rotate an MNIST dataset using multiple angle ranges and save results to separate folders.
-
-    :param input_path: Path to the original MNIST image file.
-    :type input_path: str
-    :type output_path: str
-    :param output_base: Path to the output folder
-    :param angle_ranges: List of angle ranges (min, max) in degrees.
-                         Each range is applied randomly to images.
-    :type angle_ranges: list[tuple[int, int]]
-    :param split: Name of the dataset split
-    :type split: str
-    :return: None
-    :rtype: None
-    """
-    images, num_images, rows, cols = load_mnist_images(input_path)
-    rng = random.Random(seed)
-
-    for angle_range in angle_ranges:
-        print(angle_range)
-        range_str = f"{angle_range[0]}-{angle_range[1]}"
-        output_result_path = f"{output_base}/rotated-{range_str}/{split}{suffix}"
-
-        rotated_images = rotate_images(images, angle_range, rng=rng)
-        save_mnist_images(output_result_path, rotated_images, num_images, rows, cols)
-        copy_labels_to_folders(Path(input_path).parent, Path(output_result_path).parent, split=split)
-
-        # Optional preview
-        plt.imshow(rotated_images[0], cmap='gray')
-        plt.title(f"Rotated (angle ∈ {angle_range}°)")
-        plt.axis("off")
-        # plt.show()
-
-        print(f"Saved {num_images} images rotated in range {angle_range}° to '{output_result_path}'")
+def rotate_and_save_ranges(input_path: str, output_base: str, angle_ranges: list[tuple[int,int]],
+                           split: str, suffix: str='-images-idx3-ubyte', seed: int=1337,
+                           overwrite=False):
+    """Preserve the historical RNG sequence, including skipped verified ranges."""
+    from src.utils.dataset_artifacts import (Evidence, idx_labels_for_image, inspect_pair,
+        publish_pair, pair_state)
+    if suffix!='-images-idx3-ubyte':
+        raise ValueError('Unsupported IDX image suffix')
+    ranges = _validated_ranges(angle_ranges)
+    source = inspect_pair(input_path,idx_labels_for_image(input_path,split),'ubyte')
+    evidence=Evidence([source]);contract=evidence.contract('ranges',split=split,seed=seed,
+        ranges=[list(r) for r in ranges],format='ubyte')
+    plans=[(Path(output_base)/f'rotated-{a}-{b}',a,b) for a,b in ranges]
+    states=[pair_state(folder,split,'ubyte',contract) for folder,_,_ in plans] if not overwrite else ['missing']*len(plans)
+    if 'legacy' in states and 'missing' in states:
+        raise ValueError('Cannot resume unverified legacy range')
+    images,n,rows,cols=load_mnist_images(input_path)
+    rng=random.Random(seed)
+    for (folder,a,b),state in zip(plans,states):
+        if state!='missing' and not overwrite:
+            for _ in range(n):rng.uniform(a,b)
+            continue
+        def writer(x,y):
+            save_mnist_images(str(x),rotate_images(images,(a,b),rng=rng),n,rows,cols)
+            shutil.copyfile(source.labels,y)
+        if not publish_pair(folder,split,'ubyte',evidence,contract,writer,overwrite=overwrite):
+            # Another cooperative writer completed this range after preflight.
+            for _ in range(n):rng.uniform(a,b)
 
 
 def copy_labels_to_folders(source_folder, target_folder, split: str | None = None):
@@ -264,24 +181,27 @@ def rename_t10k_to_test(dataset_dir: str):
             print(f"🔁 Renamed {old_name} → {new_name}")
 
 def has_data_files(directory: str) -> bool:
-    """
-    Check if the directory contains required train/test data files in .npy or IDX format.
-    """
-    path = Path(directory)
-    # Check for .npy files
-    npy_files = [
-        "train_images.npy", "train_labels.npy",
-        "test_images.npy", "test_labels.npy",
-    ]
-    if all((path / f).exists() for f in npy_files):
-        return True
-
-    # Fallback: check for IDX format
-    idx_files = [
-        "train-images-idx3-ubyte", "train-labels-idx1-ubyte",
-        "test-images-idx3-ubyte", "test-labels-idx1-ubyte",
-    ]
-    return all((path / f).exists() for f in idx_files)
+    """Discover complete, structurally valid datasets; reject ambiguous inputs."""
+    from src.utils.dataset_artifacts import output_pair, pair_state, lock_path
+    path=Path(directory)
+    if not path.is_dir():
+        return False
+    present=[]
+    for fmt in ('npy','ubyte'):
+        files=[p for split in ('train','test') for p in output_pair(path,split,fmt)]
+        if any(p.exists() for p in files):
+            if not all(p.is_file() for p in files):
+                raise ValueError(f'Incomplete dataset: {path}')
+            present.append(fmt)
+    if any(lock_path(path,split).exists() for split in ('train','test')):
+        raise RuntimeError(f'Active or interrupted generation: {path}')
+    if len(present)>1:
+        raise ValueError(f'Ambiguous dataset format: {path}')
+    if not present:
+        return False
+    for split in ('train','test'):
+        pair_state(path,split,present[0],warn=False)
+    return True
 
 
 # Function to create all combinations
@@ -309,6 +229,8 @@ def generate_train_test_scenarios(
     # Recursively find all directories in the merged_datasets_dir
     all_sets = []
     for root, dirs, _ in os.walk(merged_datasets_dir):
+        # Never discover a staging directory as a training scenario.
+        dirs[:] = [d for d in dirs if not d.startswith('.')]
         for d in dirs:
             full_path = os.path.join(root, d)
             if has_data_files(full_path):
@@ -375,9 +297,18 @@ def generate_train_test_scenarios(
     from src.analysis.rotation_metrics import validate_scenario_config
     validate_scenario_config(result)
 
-    # Save to JSON file
-    with open(output_json_path, "w", encoding="utf-8") as f:
-        json.dump(result, f, indent=2)
+    # Write a complete JSON before replacing an existing configuration.
+    import tempfile
+    target = Path(output_json_path)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w',encoding='utf8',dir=target.parent,delete=False) as f:
+            temporary = Path(f.name)
+            json.dump(result,f,indent=2)
+        temporary.replace(target)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
     print(f"✅ Train-test scenarios saved to {output_json_path}")
 
 
@@ -463,145 +394,55 @@ def _rotate_batch_nchw(X: np.ndarray, angle_deg: float) -> np.ndarray:
             out[i] = np.transpose(rot, (2, 0, 1))
     return out
 
-def rotate_and_save_fixed_angle_npy(
-    images_in: str,
-    labels_in: str,
-    out_dir: str,
-    split: str,
-    angle: float,
-    overwrite: bool = False,
-) -> None:
-    """
-    NPY: rotate all images by a fixed angle, write split_{images,labels}.npy.
-    """
-    images_out, labels_out = _npy_out_paths(out_dir, split)
-    if os.path.exists(images_out) and os.path.exists(labels_out) and not overwrite:
-        print(f"⏩ Skipping existing: {out_dir}/{split} (angle {angle}°)")
-        return
-    X, y = _load_npy_pair(images_in, labels_in)
-    X = _ensure_chw(X)  # N,C,H,W
-    Xr = _rotate_batch_nchw(X, angle)
-    # back to original “NPY convention”: default to NHW (grayscale) / NHWC (color)
-    if Xr.shape[1] == 1:
-        Xr_save = Xr[:, 0, :, :]                # N,H,W
-    else:
-        Xr_save = np.transpose(Xr, (0, 2, 3, 1)) # N,H,W,C
-    images_out, labels_out = _npy_out_paths(out_dir, split)
-    _save_npy_pair(images_out, labels_out, Xr_save, y)
+def rotate_and_save_fixed_angle_npy(images_in: str, labels_in: str, out_dir: str,
+                                    split: str, angle: float, overwrite: bool=False):
+    from src.utils.dataset_artifacts import Evidence, inspect_pair, publish_pair
+    if not np.isfinite(angle) or not 0<=angle<=360:raise ValueError('Invalid rotation angle')
+    source=inspect_pair(images_in,labels_in,'npy');evidence=Evidence([source])
+    contract=evidence.contract('fixed',split=split,angle=angle,format='npy')
+    def writer(a,b):
+        x,y=_load_npy_pair(images_in,labels_in)
+        x=_rotate_batch_nchw(_batch_nchw(x),angle)
+        _save_npy_pair(str(a),str(b),x[:,0] if x.shape[1]==1 else np.transpose(x,(0,2,3,1)),y)
+    publish_pair(out_dir,split,'npy',evidence,contract,writer,overwrite=overwrite)
 
-def rotate_and_save_ranges_npy(
-    images_in: str,
-    labels_in: str,
-    base_out: str,
-    split: str,
-    ranges: List[Tuple[int, int]],
-    seed: int = 1337,
-    overwrite: bool = False,
-) -> None:
-    """
-    NPY: for each range [a,b), create folder rotated-a-b and rotate each sample by
-    one random angle uniformly drawn from that range. Deterministic via seed.
-    """
+def rotate_and_save_ranges_npy(images_in: str, labels_in: str, base_out: str, split: str,
+                               ranges: List[Tuple[int,int]], seed: int=1337, overwrite: bool=False):
+    from src.utils.dataset_artifacts import Evidence, inspect_pair, publish_pair, pair_state
+    ranges=_validated_ranges(ranges)
+    source=inspect_pair(images_in,labels_in,'npy');evidence=Evidence([source])
+    contract=evidence.contract('ranges',split=split,seed=seed,ranges=[list(r) for r in ranges],format='npy')
+    plans=[(Path(base_out)/f'rotated-{a}-{b}',a,b) for a,b in ranges]
+    states=[pair_state(folder,split,'npy',contract) for folder,_,_ in plans] if not overwrite else ['missing']*len(plans)
+    if 'legacy' in states and 'missing' in states:raise ValueError('Cannot resume unverified legacy range')
+    if not overwrite and all(s!='missing' for s in states):return
+    x,y=_load_npy_pair(images_in,labels_in);x=_batch_nchw(x)
+    rng=np.random.default_rng(seed)
+    for (folder,a,b),state in zip(plans,states):
+        angles=rng.uniform(low=a,high=b,size=(source.count,)).astype(np.float32)
+        if state!='missing' and not overwrite:continue
+        def writer(images,labels):
+            rotated=np.empty_like(x)
+            for i,angle in enumerate(angles):rotated[i]=_rotate_batch_nchw(x[i:i+1],float(angle))[0]
+            _save_npy_pair(str(images),str(labels),rotated[:,0] if rotated.shape[1]==1 else np.transpose(rotated,(0,2,3,1)),y)
+        publish_pair(folder,split,'npy',evidence,contract,writer,overwrite=overwrite)
 
-    rng = np.random.default_rng(seed)
-    X, y = _load_npy_pair(images_in, labels_in)
-    X = _ensure_chw(X)  # N,C,H,W
+def merge_npy_dirs(input_dirs: List[str], out_dir: str, splits: List[str], overwrite: bool=False):
+    from src.utils.dataset_artifacts import merge_pairs
+    merge_pairs(list(input_dirs),out_dir,list(splits),'npy',overwrite=overwrite)
 
-    ranges = list(ranges)
-    if len(set(ranges)) != len(ranges) or any(not 0 <= a < b <= 360 for a,b in ranges):
+
+def _validated_ranges(ranges):
+    ranges=[tuple(r) for r in ranges]
+    if not ranges or len(set(ranges))!=len(ranges) or any(len(r)!=2 or not 0<=r[0]<r[1]<=360 for r in ranges):
         raise ValueError('Invalid or duplicate ranges')
-    from src.analysis.provenance import file_sha256, derivation_fingerprint
-    if X.shape[0] != len(y):
-        raise ValueError('Image/label length mismatch')
-    contract = dict(schema=1, split=split, seed=seed, ranges=[list(r) for r in ranges],
-                    images_sha256=file_sha256(images_in), labels_sha256=file_sha256(labels_in),
-                    derivation=derivation_fingerprint())
-    states = []
-    for a,b in ranges:
-        folder = Path(base_out) / f"rotated-{a}-{b}"
-        pair = (folder/f'{split}_images.npy', folder/f'{split}_labels.npy')
-        count = sum(p.exists() for p in pair)
-        if not overwrite and count == 1:
-            raise ValueError(f'Partial NPY output: {pair}')
-        states.append((folder,pair,count))
-    mixed = any(count==2 for _,_,count in states) and any(count==0 for _,_,count in states)
-    if not overwrite:
-        for folder,pair,count in states:
-            if count!=2:
-                continue
-            proof=folder/f'{split}_generation.json'
-            if not proof.exists():
-                if mixed:
-                    raise ValueError(f'Cannot resume unverified legacy range: {folder}')
-                # Preserve complete legacy data without certifying its provenance.
-                continue
-            evidence=json.loads(proof.read_text(encoding='utf8'))
-            if evidence != dict(contract, outputs={p.name:file_sha256(p) for p in pair}):
-                raise ValueError(f'Generation provenance mismatch: {folder}')
-    for (a, b) in ranges:
-        out_dir = os.path.join(base_out, f"rotated-{a}-{b}")
-        images_out, labels_out = _npy_out_paths(out_dir, split)
+    return ranges
 
-        # Consume draws even when a complete range is skipped.
-        angles = rng.uniform(low=a, high=b, size=(X.shape[0],)).astype(np.float32)
-        if os.path.exists(images_out) and os.path.exists(labels_out) and not overwrite:
-            print(f"⏩ Skipping existing range {a}-{b}° for {split}")
-            continue
-        os.makedirs(out_dir, exist_ok=True)
-        # rotate one by one (keeps memory bounded)
-        Xr = np.empty_like(X)
-        for i in range(X.shape[0]):
-            Xr[i] = _rotate_batch_nchw(X[i:i+1], float(angles[i]))[0]
-        # save back in NHW/NHWC style
-        if Xr.shape[1] == 1:
-            Xr_save = Xr[:, 0, :, :]
-        else:
-            Xr_save = np.transpose(Xr, (0, 2, 3, 1))
-        images_out, labels_out = _npy_out_paths(out_dir, split)
-        _save_npy_pair(images_out, labels_out, Xr_save, y)
-        proof = Path(out_dir) / f'{split}_generation.json'
-        temporary = proof.with_suffix('.tmp')
-        temporary.write_text(json.dumps(dict(contract, outputs={Path(p).name:file_sha256(p)
-                                          for p in (images_out,labels_out)}),indent=2),encoding='utf8')
-        temporary.replace(proof)
 
-def merge_npy_dirs(
-    input_dirs: List[str],
-    out_dir: str,
-    splits: List[str],
-    overwrite: bool = False,
-) -> None:
-    """
-    Concatenate NPY (images, labels) across multiple source dirs for each split.
-    Expects each dir to contain split_images.npy and split_labels.npy.
-    """
-    os.makedirs(out_dir, exist_ok=True)
-    for split in splits:
-        images_out = os.path.join(out_dir, f"{split}_images.npy")
-        labels_out = os.path.join(out_dir, f"{split}_labels.npy")
-        output_exists = (os.path.exists(images_out), os.path.exists(labels_out))
-        if all(output_exists) and not overwrite:
-            print(f"⏩ Skipping existing NPY merge: {out_dir}/{split}")
-            continue
-        if any(output_exists) and not overwrite:
-            raise RuntimeError(
-                f"Partial NPY merge output exists for {out_dir}/{split}; "
-                "delete it or rerun with overwrite=True."
-            )
-
-        xs, ys = [], []
-        for d in input_dirs:
-            xi = os.path.join(d, f"{split}_images.npy")
-            yi = os.path.join(d, f"{split}_labels.npy")
-            if not (os.path.isfile(xi) and os.path.isfile(yi)):
-                # silently skip missing dirs (mirrors IDX merging tolerance)
-                continue
-            X, y = _load_npy_pair(xi, yi)
-            xs.append(X)
-            ys.append(y)
-        if not xs:
-            continue
-        X_cat = np.concatenate(xs, axis=0)
-        y_cat = np.concatenate(ys, axis=0)
-        np.save(images_out, X_cat)
-        np.save(labels_out, y_cat)
+def _batch_nchw(images):
+    """Paired NPY arrays always have a sample axis; never infer HWC from rank 3."""
+    if images.ndim==3:return images[:,None,:,:]
+    if images.ndim!=4:raise ValueError('Expected NHW, NHWC or NCHW')
+    first,last=images.shape[1] in (1,3),images.shape[-1] in (1,3)
+    if first==last:raise ValueError('Ambiguous or unsupported channel layout')
+    return np.transpose(images,(0,3,1,2)) if last else images

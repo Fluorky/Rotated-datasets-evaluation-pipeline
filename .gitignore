@@ -26,3 +26,15 @@ results/fig/
 
 # Local data / raw data
 dataset/*_raw/
+# Local generated artifacts (already tracked files are unaffected)
+/.coverage
+/.coverage.*
+/full-coverage.json
+/dataset/**/rotated-*/
+/dataset/**/merged_datasets/
+/dataset/*_copy/
+/results/
+/GTSRB_RGB_family_exports.zip
+/forensic_*.zip
+/publication_v4.zip
+/src.zip

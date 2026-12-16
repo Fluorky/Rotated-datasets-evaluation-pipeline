@@ -97,13 +97,12 @@ def test_rotate_fixed_angles_ubyte_dispatches_and_skips_complete_output(tmp_path
     dataset.mkdir()
 
     # Complete train output should be skipped; test output remains missing and should run.
-    _touch(tmp_path / "rotated-30" / "train-images-idx3-ubyte")
-    _touch(tmp_path / "rotated-30" / "train-labels-idx1-ubyte")
+    _write_idx_pair(tmp_path / "rotated-30", "train")
 
     monkeypatch.setattr(
         rp,
         "rotate_and_save_fixed_angle",
-        lambda inp, out, angle: calls.append((Path(inp), Path(out), angle)),
+        lambda inp, out, angle, overwrite=False: calls.append((Path(inp), Path(out), angle)),
     )
 
     rp.rotate_fixed_angles(
@@ -153,8 +152,7 @@ def test_rotate_angle_ranges_npy_dispatches_seed_per_split(tmp_path, monkeypatch
 def test_rotate_angle_ranges_ubyte_skips_complete_split(tmp_path, monkeypatch):
     calls = []
     for start, end in [(0, 30), (30, 60)]:
-        _touch(tmp_path / f"rotated-{start}-{end}" / "train-images-idx3-ubyte")
-        _touch(tmp_path / f"rotated-{start}-{end}" / "train-labels-idx1-ubyte")
+        _write_idx_pair(tmp_path / f"rotated-{start}-{end}", "train")
 
     monkeypatch.setattr(
         rp,
@@ -218,7 +216,7 @@ def test_predefined_merges_dispatches_ubyte_and_can_skip(tmp_path, monkeypatch):
     monkeypatch.setattr(
         rp,
         "merge_ubyte_files",
-        lambda inputs, out: calls.append((list(inputs), Path(out).name)),
+        lambda inputs, out, overwrite=False: calls.append((list(inputs), Path(out).name)),
     )
 
     ranges = [(i, i + 30) for i in range(0, 360, 30)]
@@ -300,3 +298,10 @@ def test_run_pipeline_ubyte_renames_mnist_and_skips_existing_json(tmp_path, monk
 
     assert calls[0] == ("rename", base / "dataset_MNIST_non_rotated")
     assert calls[1:] == ["validate", "fixed", "ranges", "merges"]
+
+
+def _write_idx_pair(folder, split):
+    import struct
+    folder.mkdir(parents=True,exist_ok=True)
+    (folder/f'{split}-images-idx3-ubyte').write_bytes(struct.pack('>IIII',2051,1,2,2)+bytes(4))
+    (folder/f'{split}-labels-idx1-ubyte').write_bytes(struct.pack('>II',2049,1)+bytes(1))

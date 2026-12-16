@@ -79,61 +79,27 @@ def parse_log_file(filepath):
 
 
 def _parse_training(filepath, lines):
-    configs = [line for line in lines if line.startswith("configuration:")]
-    if not configs:
+    from src.analysis.epoch_metrics import parse_epoch_records
+    if not any(line.startswith('configuration:') for line in lines):
         return []
     metadata = _base_log_metadata(filepath, lines)
-    errors = set()
-    if len(configs) != 1:
-        errors.add("multiple configurations")
-    rows = []
-    tag = re.compile(r"\b(?:Elapsed|Epoch)\s+time\s*:", re.I)
-    for line in lines:
-        headers = list(_TRAIN_RE.finditer(line))
-        if headers:
-            epoch = int(headers[0][1])
-            if len(headers) != 1 or (rows and epoch != rows[-1]["epoch"] + 1):
-                errors.add("duplicate, gap or restart")
-            if not rows and epoch not in (0, 1):
-                errors.add("ambiguous initial epoch")
-            rows.append(dict(metadata, epoch=epoch, train_loss=float(headers[0][2]),
-                             val_loss=None, accuracy=None, elapsed_time=None))
-        elif re.search(r"\[Epoch.*?\]\s+Train Loss:", line):
-            errors.add("malformed epoch")
-        val = _VAL_RE.search(line)
-        if val:
-            tags = list(EPOCH.finditer(line[:val.start()]))
-            if (not rows or len(tags) > 1 or
-                    (tags and int(tags[0][1]) != rows[-1]['epoch'])):
-                raise ValueError('Validation record does not identify current training epoch')
-            if rows[-1]['val_loss'] is not None or len(list(_VAL_RE.finditer(line))) != 1:
-                raise ValueError('Duplicate validation record')
-            fraction, correct, total = parse_accuracy(f"{val[2]}/{val[3]} ({val[4]}%)")
-            # V5.2 compatibility field is in percent. Keep lossless evidence too.
-            rows[-1].update(val_loss=float(val[1]), accuracy=float(val[4]),
-                            val_correct=correct, val_total=total, val_acc=fraction)
-        for marker in tag.finditer(line):
-            if not rows or (headers and marker.start() < headers[0].start()):
-                errors.add("orphan timing")
-                continue
-            match = _ELAPSED_RE.match(line, marker.start())
-            seconds = float(match[1]) if match else math.nan
-            if rows[-1]["elapsed_time"] is not None:
-                errors.add("duplicate timing")
-            elif not math.isfinite(seconds) or seconds <= 0:
-                errors.add("invalid timing")
-            else:
-                rows[-1]["elapsed_time"] = seconds
-    if any(r["elapsed_time"] is None for r in rows):
-        errors.add("missing timing")
+    records, _, error = parse_epoch_records(lines, strict_metrics=False)
     total = None
-    if not errors:
+    if not error:
         try:
-            total = math.fsum(r["elapsed_time"] for r in rows)
+            total = math.fsum(row['elapsed_time'] for row in records)
         except OverflowError:
-            errors.add("duration overflow")
-    for row in rows:
-        row.update(total_train_time=total, timing_error=", ".join(sorted(errors)) or None)
+            error = 'duration overflow'
+    rows = []
+    for row in records:
+        result = dict(metadata, epoch=row['epoch'], train_loss=row.get('loss'),
+                      val_loss=row.get('val_loss'), accuracy=row.get('val_reported_pct'),
+                      elapsed_time=row['elapsed_time'], total_train_time=total,
+                      timing_error=error)
+        if 'val_acc' in row:
+            result.update(val_acc=row['val_acc'], val_correct=row['val_correct'],
+                          val_total=row['val_total'])
+        rows.append(result)
     return rows
 
 

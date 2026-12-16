@@ -1,0 +1,7 @@
+[run]
+source = .
+
+[report]
+exclude_lines =
+    (?!)
+precision = 2

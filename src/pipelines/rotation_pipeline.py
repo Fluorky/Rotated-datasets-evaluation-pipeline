@@ -92,7 +92,23 @@ def _guard_output(expected_files: Sequence[Path], label: str, overwrite: bool) -
 
     state = _output_state(expected_files)
     if state == "complete":
-        print(f"⏭️  Skipping existing output: {label}")
+        # Managed artifacts must be checked against the requested operation,
+        # rather than treating existence alone as proof of completeness.
+        from src.utils.dataset_artifacts import proof_path, lock_path, output_pair, inspect_pair
+        for file in expected_files:
+            split = file.name.split('_')[0].split('-')[0]
+            if split in DEFAULT_SPLITS and (proof_path(file.parent,split).exists() or lock_path(file.parent,split).exists()):
+                return True
+        # Legacy outputs have no derivation proof, but must still be structurally valid.
+        for file in expected_files:
+            split = file.name.split('_')[0].split('-')[0]
+            if split not in DEFAULT_SPLITS:
+                continue
+            fmt = 'npy' if file.suffix == '.npy' else 'ubyte'
+            pair = output_pair(file.parent,split,fmt)
+            if file == pair[0] and pair[1] in expected_files:
+                inspect_pair(*pair,fmt)
+        print(f"⏭️  Preserving complete legacy output (unverified provenance): {label}")
         return False
     if state == "partial":
         missing = _missing_files(expected_files)
@@ -102,6 +118,18 @@ def _guard_output(expected_files: Sequence[Path], label: str, overwrite: bool) -
             "Delete the partial output or rerun with overwrite=True.\n"
             f"Missing files:\n{_format_missing(missing)}"
         )
+    return True
+
+
+def _guard_ranges(expected, label, overwrite):
+    """A complete pair may be resumed; a half-written pair never may."""
+    if overwrite:
+        return True
+    states = [_output_state(expected[i:i+2]) for i in range(0,len(expected),2)]
+    if 'partial' in states:
+        raise RuntimeError(f'Partial output pair: {label}')
+    if all(state == 'complete' for state in states):
+        return _guard_output(expected,label,False)
     return True
 
 
@@ -142,6 +170,9 @@ def validate_pipeline_inputs(
             f"Missing required {fmt} dataset files for dataset={dataset_name!r}:\n"
             f"{_format_missing(missing)}"
         )
+    from src.utils.dataset_artifacts import inspect_pair
+    for split in splits:
+        inspect_pair(*_expected_split_files(dataset_dir,split,fmt),fmt)
 
 
 def _validate_merge_sources(paths: Sequence[Path], merge_name: str) -> None:
@@ -235,7 +266,7 @@ def rotate_fixed_angles(
 
             input_file = base_path / dataset_name / f"{split}{suffix}"
             output_file = out_dir / f"{split}{suffix}"
-            rotate_and_save_fixed_angle(str(input_file), str(output_file), angle)
+            rotate_and_save_fixed_angle(str(input_file), str(output_file), angle, overwrite=overwrite)
 
 
 def rotate_angle_ranges(
@@ -254,7 +285,7 @@ def rotate_angle_ranges(
     if fmt == "npy":
         for split_index, split in enumerate(splits):
             expected = _range_expected_outputs(base_path, ranges, split, fmt)
-            if not _guard_output(expected, f"angle ranges/{split} ({fmt})", overwrite):
+            if not _guard_ranges(expected, f"angle ranges/{split} ({fmt})", overwrite):
                 continue
 
             images_in, labels_in = npy_paths(str(base_path), dataset_name, split)
@@ -272,7 +303,7 @@ def rotate_angle_ranges(
     suffix = "-images-idx3-ubyte"
     for split_index, split in enumerate(splits):
         expected = _range_expected_outputs(base_path, ranges, split, fmt)
-        if not _guard_output(expected, f"angle ranges/{split} ({fmt})", overwrite):
+        if not _guard_ranges(expected, f"angle ranges/{split} ({fmt})", overwrite):
             continue
 
         input_file = base_path / dataset_name / f"{split}{suffix}"
@@ -283,6 +314,7 @@ def rotate_angle_ranges(
             split,
             suffix=suffix,
             seed=seed + split_index,
+            overwrite=overwrite,
         )
 
 
@@ -355,7 +387,7 @@ def predefined_merges(
                 overwrite=overwrite,
             )
         else:
-            merge_ubyte_files([str(path) for path in paths], str(out_dir))
+            merge_ubyte_files([str(path) for path in paths], str(out_dir), overwrite=overwrite)
 
 
 def run_pipeline(

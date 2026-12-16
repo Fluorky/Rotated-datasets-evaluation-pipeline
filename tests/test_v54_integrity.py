@@ -88,7 +88,7 @@ def test_resume_preserves_rng_sequence(tmp_path):
     for p in (tmp_path/'clean').rglob('*.npy'):
         assert p.read_bytes()==(tmp_path/'resume'/p.relative_to(tmp_path/'clean')).read_bytes()
     (folder/'train_labels.npy').unlink()
-    with pytest.raises(ValueError,match='Partial'):
+    with pytest.raises(RuntimeError,match='Partial NPY output'):
         rotate_and_save_ranges_npy(str(x),str(y),str(tmp_path/'resume'),'train',ranges,seed=12)
 
 

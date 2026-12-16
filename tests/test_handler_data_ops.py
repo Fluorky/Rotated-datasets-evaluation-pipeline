@@ -70,18 +70,17 @@ def test_merge_ubyte_files_merges_counts_and_accepts_t10k_alias(tmp_path):
     assert _read_idx_count(out / "test-labels-idx1-ubyte", image=False)[1] == 3
 
 
-def test_merge_ubyte_files_tolerates_missing_source_files(tmp_path, capsys):
+def test_merge_ubyte_files_rejects_missing_source_files(tmp_path):
     source = tmp_path / "source"
     source.mkdir()
     _write_idx_images(source / "train-images-idx3-ubyte", np.ones((1, 2, 2), dtype=np.uint8))
     # labels and test files deliberately missing
 
     out = tmp_path / "merged"
-    handler.merge_ubyte_files([str(source)], str(out))
-
-    assert (out / "train-images-idx3-ubyte").exists()
+    with pytest.raises(ValueError, match="incomplete"):
+        handler.merge_ubyte_files([str(source)], str(out))
+    assert not (out / "train-images-idx3-ubyte").exists()
     assert not (out / "train-labels-idx1-ubyte").exists()
-    assert "Missing: none of" in capsys.readouterr().out
 
 
 def test_load_save_and_fixed_angle_idx_roundtrip(tmp_path):
@@ -146,7 +145,7 @@ def test_make_merge_name_rename_and_data_detection(tmp_path):
     npy_dir = tmp_path / "npy"
     npy_dir.mkdir()
     for name in ["train_images.npy", "train_labels.npy", "test_images.npy", "test_labels.npy"]:
-        np.save(npy_dir / name, np.array([1]))
+        np.save(npy_dir / name, np.zeros((1,2,2),dtype=np.uint8) if 'images' in name else np.array([1]))
     assert handler.has_data_files(str(npy_dir)) is True
 
     idx_dir = tmp_path / "idx"
@@ -272,16 +271,13 @@ def test_fixed_angle_npy_roundtrip_skip_and_overwrite(tmp_path):
     np.testing.assert_array_equal(np.load(out / "train_images.npy"), images)
     np.testing.assert_array_equal(np.load(out / "train_labels.npy"), labels)
 
-    # Existing complete output must be skipped when overwrite is false.
+    # A complete but modified managed pair must not be certified or rewritten.
     np.save(out / "train_images.npy", np.full_like(images, 99))
-    handler.rotate_and_save_fixed_angle_npy(
-        str(source / "train_images.npy"),
-        str(source / "train_labels.npy"),
-        str(out),
-        "train",
-        0.0,
-        overwrite=False,
-    )
+    with pytest.raises(ValueError, match="integrity"):
+        handler.rotate_and_save_fixed_angle_npy(
+            str(source / "train_images.npy"), str(source / "train_labels.npy"),
+            str(out), "train", 0.0, overwrite=False,
+        )
     assert np.all(np.load(out / "train_images.npy") == 99)
 
     handler.rotate_and_save_fixed_angle_npy(
@@ -383,10 +379,11 @@ def test_merge_npy_dirs_skip_partial_and_missing_sources(tmp_path):
     partial = tmp_path / "partial"
     partial.mkdir()
     np.save(partial / "train_images.npy", np.zeros((1, 2, 2), dtype=np.uint8))
-    with pytest.raises(RuntimeError, match="Partial NPY merge output"):
+    with pytest.raises(RuntimeError, match="Partial NPY output"):
         handler.merge_npy_dirs([str(source)], str(partial), ["train"], overwrite=False)
 
     empty = tmp_path / "empty"
-    handler.merge_npy_dirs([str(tmp_path / "missing-source")], str(empty), ["train"])
+    with pytest.raises(FileNotFoundError):
+        handler.merge_npy_dirs([str(tmp_path / "missing-source")], str(empty), ["train"])
     assert not (empty / "train_images.npy").exists()
     assert not (empty / "train_labels.npy").exists()

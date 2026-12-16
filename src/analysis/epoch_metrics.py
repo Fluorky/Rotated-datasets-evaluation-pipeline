@@ -37,57 +37,119 @@ def accuracy(value):
     return fraction, None, None
 
 
-def parse_training_log(path):
-    return parse_training_lines(Path(path).read_text(encoding='utf-8-sig').splitlines())
+# Timing and metric records use one epoch identity.  The historical percentage is
+# retained separately from the exact fraction for the old SQLite/report API.
+TIME_MARKER = re.compile(r'\b(?:Elapsed|Epoch)\s+time\s*:', re.I)
+TIME_VALUE = re.compile(rf'({NUMBER})\s*(?:sec|s)\b', re.I)
 
 
-def parse_training_lines(lines):
+def parse_epoch_records(lines, *, strict_metrics=True):
+    """Return (ordered records, checkpoint epoch, timing error).
+
+    Explicit validation tags may refer to a previously seen epoch. Unqualified
+    metrics have no role unless an explicit role occurred on the same line.
+    Bad timing never becomes a valid duration. For ingestion only, repeated
+    training headers are retained as a timing error rather than a second epoch.
+    """
     rows = {}
-    epoch = checkpoint = None
-    last_train = -1
+    current = checkpoint = None
+    train_order = []
+    errors = set()
     configurations = 0
-    for line in lines:
-        if line.lstrip().lower().startswith('configuration:'):
+    for raw in lines:
+        line = raw.strip()
+        if line.lower().startswith('configuration:'):
             configurations += 1
             if configurations > 1 or rows:
-                raise ValueError("Ambiguous training restart")
+                if strict_metrics:
+                    raise ValueError('Ambiguous training restart')
+                errors.add('multiple configurations')
             continue
-        if line.lstrip().upper().startswith(('[TEST]', 'TEST LOSS:')):
+        if line.upper().startswith(('[TEST]', 'TEST LOSS:')):
             continue
         tags = list(EPOCH.finditer(line))
+        markers = list(TIME_MARKER.finditer(line))
+        fields = list(FIELD.finditer(line))
+        if not fields and not markers and 'model saved at' not in line.lower():
+            continue
         if len(tags) > 1:
             raise ValueError(f'Ambiguous epoch tags: {line}')
-        if tags:
-            epoch = int(tags[0][1])
-        if epoch is None:
-            continue
-        if 'model saved at' in line.lower():
-            checkpoint = epoch
-        role = 'val_' if re.match(r'(?i)^\s*(?:\[epoch[^]]*\]\s*)?val(?:idation)?\b',line) else None
-        fields = list(FIELD.finditer(line))
+        tagged = int(tags[0][1]) if tags else None
+        role = None
         for i, field in enumerate(fields):
             if field[1]:
                 role = 'val_' if field[1].lower().startswith('v') else ''
             if role is None:
-                raise ValueError(f'Ambiguous metric role at epoch {epoch}: {line}')
+                raise ValueError(f'Ambiguous metric role: {line}')
             loss = field[2].lower() == 'loss'
             key = role + ('loss' if loss else 'acc')
-            row = rows.setdefault(epoch, {'epoch':epoch})
+            epoch = tagged if tagged is not None else current
+            if epoch is None:
+                raise ValueError(f'Metric without epoch: {line}')
+            end = min([m.start() for m in fields[i+1:]+markers if m.start() >= field.end()] or [len(line)])
+            value = line[field.end():end].strip(' ,;|\t')
+            if key == 'loss':
+                if epoch in train_order:
+                    if strict_metrics:
+                        raise ValueError(f'Duplicate training epoch {epoch}')
+                    errors.add('duplicate, gap or restart')
+                    current = epoch
+                    continue
+                if not train_order and epoch not in (0,1):
+                    errors.add('ambiguous initial epoch')
+                if train_order and epoch != train_order[-1]+1:
+                    errors.add('duplicate, gap or restart')
+                    if strict_metrics and epoch < train_order[-1]:
+                        raise ValueError('Ambiguous training restart')
+                train_order.append(epoch)
+                current = epoch
+                rows[epoch] = {'epoch':epoch, 'elapsed_time':None}
+            if epoch not in rows:
+                raise ValueError(f'Metric for unknown training epoch {epoch}')
+            row = rows[epoch]
             if key in row:
                 raise ValueError(f'Duplicate or conflicting {key} at epoch {epoch}')
-            end = fields[i+1].start() if i+1 < len(fields) else len(line)
-            value = line[field.end():end].strip(' ,;|\t')
             if loss:
-                if key == 'loss' and epoch < last_train:
-                    raise ValueError('Ambiguous training restart')
-                if key == 'loss':
-                    last_train = epoch
-                row[key] = float(value)
-                if not math.isfinite(row[key]):
+                number = float(value)
+                if not math.isfinite(number):
                     raise ValueError('Nonfinite loss')
+                row[key] = number
             else:
-                row[key], row[role+'correct'], row[role+'total'] = accuracy(value)
-    frame = pd.DataFrame([rows[k] for k in sorted(rows)], columns=COLUMNS)
+                fraction, correct, total = accuracy(value)
+                row[key], row[role+'correct'], row[role+'total'] = fraction, correct, total
+                if role == 'val_':
+                    ratio = RATIO.fullmatch(value)
+                    row['val_reported_pct'] = float(ratio[3]) if ratio and ratio[3] else fraction*100
+        for marker in markers:
+            if current is None or (tagged is not None and tagged != current) or (
+                    fields and marker.start() < fields[0].start()):
+                errors.add('orphan timing')
+                continue
+            match = TIME_VALUE.match(line[marker.end():].lstrip())
+            seconds = float(match[1]) if match else math.nan
+            if rows[current]['elapsed_time'] is not None:
+                errors.add('duplicate timing')
+            elif not math.isfinite(seconds) or seconds <= 0:
+                errors.add('invalid timing')
+            else:
+                rows[current]['elapsed_time'] = seconds
+        if 'model saved at' in line.lower():
+            checkpoint = tagged if tagged is not None else current
+            if checkpoint is not None and checkpoint not in rows:
+                raise ValueError('Checkpoint references an unknown training epoch')
+    ordered = [rows[k] for k in sorted(rows)]
+    if any(row['elapsed_time'] is None for row in ordered):
+        errors.add('missing timing')
+    return ordered, checkpoint, ', '.join(sorted(errors)) or None
+
+
+def parse_training_lines(lines):
+    rows, checkpoint, _ = parse_epoch_records(lines)
+    frame = pd.DataFrame(rows, columns=COLUMNS)
     for name in COLUMNS[5:]:
-        frame[name] = pd.array([rows[k].get(name) for k in sorted(rows)], dtype='Int64')
+        frame[name] = pd.array([row.get(name) for row in rows], dtype='Int64')
     return frame, checkpoint
+
+
+def parse_training_log(path):
+    return parse_training_lines(Path(path).read_text(encoding='utf-8-sig').splitlines())

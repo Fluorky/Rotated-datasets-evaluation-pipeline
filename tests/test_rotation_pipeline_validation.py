@@ -46,10 +46,7 @@ def test_validate_pipeline_inputs_accepts_complete_ubyte_dataset_layout(tmp_path
     base_dir = tmp_path / "dataset"
     dataset_dir = base_dir / "dataset_MNIST_non_rotated"
 
-    for split in ["train", "test"]:
-        _touch(dataset_dir / f"{split}-images-idx3-ubyte")
-        _touch(dataset_dir / f"{split}-labels-idx1-ubyte")
-
+    _write_tiny_idx_dataset(dataset_dir)
     validate_pipeline_inputs(base_dir, "dataset_MNIST_non_rotated", file_format="ubyte")
 
 
