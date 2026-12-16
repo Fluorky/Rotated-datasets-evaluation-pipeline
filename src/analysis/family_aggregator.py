@@ -67,99 +67,12 @@ def shorten_model_label(s: str) -> str:
     return (s2[:MAX_LABEL_LEN]).strip("_")
 
 
-def verified_points(root, dataset, metric):
-    from src.analysis.efficiency import read_report
-    rows = read_report(root, dataset, metric)
-    points = []
-    counts = defaultdict(int)
-    for row in rows:
-        family = detect_family(row["model"])
-        points.append((row["model"], row["avg"], row["avg_perf"], family))
-        counts[family] += 1
-    return points, counts
-
-
-def approx_text_bbox(x, y, text, ax, fontsize=FONT_SIZE):
-    """
-    Very rough bbox in data units:
-    width ~ len(text) * char_w, height ~ 1 line height.
-    Char width & line height are scaled from current data limits.
-    """
-    x0, x1 = ax.get_xlim()
-    y0, y1 = ax.get_ylim()
-    span_x = (x1 - x0)
-    span_y = (y1 - y0)
-
-    # scale factors tuned for typical matplotlib default font metrics
-    char_w = span_x * 0.006 * (fontsize / 10.0)
-    line_h = span_y * 0.018 * (fontsize / 10.0)
-
-    # allow for multi-line after shortening (if underscores etc.)
-    nlines = 1 + text.count("\n")
-    width = max(1, len(text)) * char_w
-    height = nlines * line_h
-    # return half sizes for convenience
-    return width / 2.0, height / 2.0
+from src.analysis.scatter_points import verified_points, repel
 
 
 def repel_labels(points, ax, iters=REPEL_ITERS, strength=REPEL_STRENGTH):
-    """
-    Naive label repelling: move label anchors (x,y) away from overlaps.
-    Returns dict: model -> (lx, ly) label position in data coords.
-    """
-    # start from small offsets (so arrows are visible)
-    pos = {}
-    for model, x, y, fam in points:
-        # small deterministic jitter based on model hash
-        seed = (hash(model) % 997) / 997.0
-        dx = (seed - 0.5) * (ax.get_xlim()[1] - ax.get_xlim()[0]) * 0.002
-        dy = (seed - 0.5) * (ax.get_ylim()[1] - ax.get_ylim()[0]) * 0.004
-        pos[model] = [x + dx, y + dy]
-
-    xmin, xmax = ax.get_xlim()
-    ymin, ymax = ax.get_ylim()
-
-    for _ in range(iters):
-        moved = 0
-        models = [m for m, *_ in points]
-        for i in range(len(models)):
-            mi = models[i]
-            xi, yi = pos[mi]
-            wi, hi = approx_text_bbox(xi, yi, mi, ax)
-            for j in range(i + 1, len(models)):
-                mj = models[j]
-                xj, yj = pos[mj]
-                wj, hj = approx_text_bbox(xj, yj, mj, ax)
-
-                # check overlap in data space (expanded by desired min sep)
-                sep_x = max(wi, wj) * MIN_SEP_X_CHARS
-                sep_y = max(hi, hj) * MIN_SEP_Y_LINES
-
-                if abs(xi - xj) < (wi + wj + sep_x) and abs(yi - yj) < (hi + hj + sep_y):
-                    # push apart along the connecting vector
-                    vx = xi - xj
-                    vy = yi - yj
-                    norm = math.hypot(vx, vy) or 1.0
-                    ux, uy = vx / norm, vy / norm
-                    step = strength * norm  # a bit adaptive
-                    xi += ux * step
-                    yi += uy * step
-                    xj -= ux * step
-                    yj -= uy * step
-                    pos[mi] = [xi, yi]
-                    pos[mj] = [xj, yj]
-                    moved += 1
-
-            # keep inside axes with a small margin
-            xm = (xmax - xmin) * 0.01
-            ym = (ymax - ymin) * 0.01
-            xi = min(max(xi, xmin + xm), xmax - xm)
-            yi = min(max(yi, ymin + ym), ymax - ym)
-            pos[mi] = [xi, yi]
-
-        if moved == 0:
-            break
-    return pos
+    return repel(points,[p[0] for p in points],ax,fontsize=FONT_SIZE,iters=iters,
+                 strength=strength,min_sep_x=MIN_SEP_X_CHARS,min_sep_y=MIN_SEP_Y_LINES)
 
 
 # ------------------------------- plotting -----------------------------------
@@ -218,9 +131,10 @@ def plot_scatter(points, fam_count, dataset, metric, out_path):
                 ha="left", va="center"
             )
 
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     plt.tight_layout()
     plt.savefig(out_path)
+    plt.close()
     print(f"Saved: {out_path}")
 
 

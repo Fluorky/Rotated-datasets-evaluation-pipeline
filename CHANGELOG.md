@@ -1,3 +1,10 @@
+# V5.4-rc3
+
+- Add raw-input publication integration tests and stronger report verification.
+- Validate image loaders and managed dataset outputs.
+- Enforce explicit reporting provenance and matched diagnostic panels.
+- Share deterministic plot label placement.
+
 # V5.4-rc1
 
 - Address external E1–E7 regression specifications.

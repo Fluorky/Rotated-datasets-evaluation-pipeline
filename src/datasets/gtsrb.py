@@ -1,5 +1,4 @@
 import os
-import struct
 import shutil
 import zipfile
 import numpy as np
@@ -7,12 +6,14 @@ import pandas as pd
 from PIL import Image
 from pathlib import Path
 import matplotlib.pyplot as plt
-from kaggle.api.kaggle_api_extended import KaggleApi
+from src.analysis.report_publication import new_report
+from src.datasets.image_sources import class_entries, confined_image, write_images, ImageEvidence
 
 
 def download_dataset(destination="dataset/GTSRB_raw"):
     """Download the GTSRB dataset from Kaggle."""
     os.makedirs(destination, exist_ok=True)
+    from kaggle.api.kaggle_api_extended import KaggleApi
     api = KaggleApi()
     api.authenticate()
     print("📥 Downloading GTSRB dataset from Kaggle...")
@@ -25,94 +26,74 @@ def download_dataset(destination="dataset/GTSRB_raw"):
 
 
 def extract_archives(raw_dir):
-    """Extract training and test archives if needed."""
-    train_zip = os.path.join(raw_dir, "Train.zip")
-    test_zip = os.path.join(raw_dir, "Test.zip")
-
-    if not os.path.exists(os.path.join(raw_dir, "Train")) and os.path.exists(train_zip):
-        with zipfile.ZipFile(train_zip, 'r') as zip_ref:
-            zip_ref.extractall(os.path.join(raw_dir, "Train"))
-
-    if not os.path.exists(os.path.join(raw_dir, "Test")) and os.path.exists(test_zip):
-        with zipfile.ZipFile(test_zip, 'r') as zip_ref:
-            zip_ref.extractall(os.path.join(raw_dir, "Test"))
+    """Extract expected ZIPs without traversal or incomplete output directories."""
+    from pathlib import PureWindowsPath
+    import stat
+    raw_dir = Path(raw_dir)
+    for split in ('Train','Test'):
+        archive = raw_dir/f'{split}.zip'
+        target = raw_dir/split
+        if target.is_dir():
+            continue
+        if not archive.is_file():
+            raise FileNotFoundError(archive)
+        with zipfile.ZipFile(archive) as z, new_report(target) as stage:
+            seen = set()
+            for info in z.infolist():
+                name = info.filename.replace('\\','/')
+                rel = Path(name)
+                if (rel.is_absolute() or PureWindowsPath(name).drive or '..' in rel.parts or
+                        stat.S_ISLNK(info.external_attr >> 16)):
+                    raise ValueError(f'Unsafe archive member: {name}')
+                key = rel.as_posix().casefold()
+                if key in seen:
+                    raise ValueError(f'Duplicate archive member: {name}')
+                seen.add(key)
+                dest = stage/rel
+                if info.is_dir():
+                    dest.mkdir(parents=True,exist_ok=True)
+                else:
+                    dest.parent.mkdir(parents=True,exist_ok=True)
+                    with z.open(info) as src,dest.open('xb') as out:
+                        shutil.copyfileobj(src,out)
 
 
 def prepare_split(csv_path, raw_dir, target_dir):
-    """Convert dataset CSV into 32x32 grayscale images in class-labeled folders."""
-    if not os.path.exists(csv_path):
-        print(f"⚠️ CSV not found: {csv_path}")
-        return
-
+    """Prepare every declared sample; reject missing, invalid or colliding rows."""
     df = pd.read_csv(csv_path)
-    df = df.dropna(subset=["ClassId"])
-    df["ClassId"] = pd.to_numeric(df["ClassId"], errors='coerce').astype(int)
-    df = df[df["ClassId"] < 43]  # Valid classes
+    if df.empty or not {'ClassId','Path'} <= set(df):
+        raise ValueError('Missing GTSRB CSV data')
+    numeric = pd.to_numeric(df.ClassId,errors='raise').to_numpy(float)
+    if not np.isfinite(numeric).all() or not ((numeric>=0)&(numeric<43)&(numeric==np.floor(numeric))).all():
+        raise ValueError('Invalid GTSRB class index')
+    entries = [(name,int(label)) for name,label in zip(df.Path,numeric)]
+    evidence = ImageEvidence(raw_dir,entries,max_label=42)
+    destinations = set()
+    for path,label in evidence.selected:
+        key = (label,path.stem.casefold())
+        if key in destinations:
+            raise ValueError(f'Colliding GTSRB output name: {path}')
+        destinations.add(key)
+    with new_report(target_dir) as stage:
+        for path,label in evidence.selected:
+            folder = stage/f'{label:05d}'
+            folder.mkdir(exist_ok=True)
+            with Image.open(path) as img:
+                img.resize((32,32),Image.Resampling.LANCZOS).save(folder/(path.stem+'.png'))
+        evidence.check()
 
-    os.makedirs(target_dir, exist_ok=True)
-    for _, row in df.iterrows():
-        img_path = Path(raw_dir) / row["Path"]
-        class_id = str(row["ClassId"]).zfill(5)
-        output_class_dir = Path(target_dir) / class_id
-        output_class_dir.mkdir(parents=True, exist_ok=True)
 
-        try:
-            img = Image.open(img_path).resize((32, 32), Image.Resampling.LANCZOS)
-            img.save(output_class_dir / (img_path.stem + ".png"))
-        except Exception as e:
-            print(f"❌ Error processing {img_path}: {e}")
-
-
-def prepare_gtsrb_dataset():
-    raw_dir = "dataset/GTSRB_raw"
-    output_dir = "dataset/GTSRB_32x32"
-
+def prepare_gtsrb_dataset(raw_dir="dataset/GTSRB_raw", output_dir="dataset/GTSRB_32x32"):
     extract_archives(raw_dir)
-
-    print("🔄 Preparing TRAIN dataset...")
-    prepare_split(os.path.join(raw_dir, "Train.csv"), raw_dir, os.path.join(output_dir, "train"))
-
-    print("🔄 Preparing TEST dataset...")
-    prepare_split(os.path.join(raw_dir, "Test.csv"), raw_dir, os.path.join(output_dir, "test"))
+    with new_report(output_dir) as stage:
+        for split in ('train','test'):
+            prepare_split(Path(raw_dir)/f'{split.title()}.csv',raw_dir,stage/split)
 
 
-def save_as_idx(image_dir, output_prefix):
-    """Convert 32x32 images into IDX format used in MNIST."""
-    images, labels = [], []
-
-    for class_dir in sorted(Path(image_dir).iterdir()):
-        if not class_dir.is_dir():
-            continue
-        try:
-            label = int(class_dir.name)
-        except ValueError:
-            continue
-        for img_file in sorted(class_dir.glob("*.png")):
-            try:
-                img = Image.open(img_file).convert("L").resize((32, 32))
-                images.append(np.array(img, dtype=np.uint8))
-                labels.append(label)
-            except Exception as e:
-                print(f"❌ Skipping {img_file}: {e}")
-
-    if not images:
-        raise ValueError(f"No valid PNG images found in {image_dir}")
-
-    images = np.stack(images)
-    labels = np.array(labels, dtype=np.uint8)
-    num_images, rows, cols = images.shape
-
-    os.makedirs(os.path.dirname(output_prefix), exist_ok=True)
-
-    with open(f"{output_prefix}-images-idx3-ubyte", "wb") as f_img:
-        f_img.write(struct.pack(">IIII", 2051, num_images, rows, cols))
-        f_img.write(images.tobytes())
-
-    with open(f"{output_prefix}-labels-idx1-ubyte", "wb") as f_lbl:
-        f_lbl.write(struct.pack(">II", 2049, num_images))
-        f_lbl.write(labels.tobytes())
-
-    print(f"✅ IDX files saved to: {output_prefix}-images-idx3-ubyte / -labels-idx1-ubyte")
+def save_as_idx(image_dir, output_prefix, *, overwrite=False):
+    """Stream grayscale PNGs to a verified IDX pair."""
+    write_images(class_entries(image_dir),image_dir,output_prefix,
+                 size=(32,32),mode='L',max_label=42,overwrite=overwrite)
 
 
 def clean_up(paths):
@@ -126,8 +107,8 @@ def clean_up(paths):
             print(f"❌ Failed to remove {path}: {e}")
 
 
-def check_dataset():
-    image_root = Path("dataset/GTSRB_raw")
+def check_dataset(image_root="dataset/GTSRB_raw", *, show=False):
+    image_root = Path(image_root)
 
     # Stats
     min_width = float("inf")
@@ -188,7 +169,9 @@ def check_dataset():
     print(f"📉 Avg. size:    {avg_width:.2f} x {avg_height:.2f} px")
     print(f"⚠️ Images smaller than 32x32: {small_count}")
 
-    # Plot histogram
+    if not show:
+        return {"count":image_count,"small_count":small_count,"mean_width":avg_width,"mean_height":avg_height}
+    # Plot histogram only on explicit request.
     plt.figure(figsize=(10, 6))
     plt.hist(widths, bins=30, alpha=0.6, label="Width")
     plt.hist(heights, bins=30, alpha=0.6, label="Height")
@@ -200,12 +183,16 @@ def check_dataset():
     plt.grid(True)
     plt.tight_layout()
     plt.show()
+    plt.close()
 
 
 def main():
     download_dataset()
-    prepare_gtsrb_dataset()
-    check_dataset()
-    save_as_idx("dataset/GTSRB_32x32/train", "dataset/GTSRB/dataset_GTSRB_non_rotated/train")
-    save_as_idx("dataset/GTSRB_32x32/test", "dataset/GTSRB/dataset_GTSRB_non_rotated/test")
-    clean_up(["dataset/GTSRB_32x32", "dataset/GTSRB_raw"])
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='gtsrb-prepared-') as tmp:
+        prepared = Path(tmp)/'images'
+        prepare_gtsrb_dataset(output_dir=prepared)
+        with new_report('dataset/GTSRB/dataset_GTSRB_non_rotated') as stage:
+            for split in ('train','test'):
+                save_as_idx(prepared/split,stage/split)
+    # Preserve source and intermediate data; cleanup is an explicit operation.

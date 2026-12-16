@@ -305,10 +305,12 @@ def best_models_cmd(
         "--out-dir",
         help="Optional custom output directory. Default: <results>/<DATASET>/summary.",
     ),
+    publication_root: Optional[Path] = typer.Option(None, "--publication-root"),
+    allow_legacy: bool = typer.Option(False, "--allow-legacy"),
 ) -> None:
     """Rank models for a dataset and save CSV summaries."""
     dataset = _normalize_dataset(dataset)
-    summarize_best_models(dataset_name=dataset, results_root=results_dir, out_dir=out_dir)
+    summarize_best_models(dataset_name=dataset, results_root=results_dir, out_dir=out_dir, publication_root=publication_root, allow_legacy=allow_legacy)
 
 
 if __name__ == "__main__":

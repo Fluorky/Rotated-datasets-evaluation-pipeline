@@ -51,65 +51,12 @@ def make_label_full(model_name: str) -> str:
     s = re.sub(r"[\s]+", " ", model_name).strip()
     return s if len(s) <= MAX_LABEL_LEN else (s[:MAX_LABEL_LEN-1] + "…")
 
-def verified_points(root, dataset, metric):
-    from src.analysis.efficiency import read_report
-    rows = read_report(root, dataset, metric)
-    points = []
-    counts = defaultdict(int)
-    for row in rows:
-        family = detect_family(row["model"])
-        points.append((row["model"], row["avg"], row["avg_perf"], family))
-        counts[family] += 1
-    return points, counts
+from src.analysis.scatter_points import verified_points, repel
 
-
-def approx_text_bbox(x, y, text, ax, fontsize=FONT_SIZE):
-    x0, x1 = ax.get_xlim(); y0, y1 = ax.get_ylim()
-    span_x = (x1 - x0); span_y = (y1 - y0)
-    char_w = span_x * 0.006 * (fontsize / 10.0)
-    line_h = span_y * 0.018 * (fontsize / 10.0)
-    nlines = 1 + text.count("\n")
-    return (max(1, len(text)) * char_w)/2.0, (nlines * line_h)/2.0
 
 def repel_labels(points, labels, ax, iters=REPEL_ITERS, strength=REPEL_STRENGTH):
-    """Simple pairwise repulsion to reduce label overlaps."""
-    pos = {}
-    for (model, x, y, fam), lab in zip(points, labels):
-        seed = (hash(model) % 997) / 997.0
-        dx = (ax.get_xlim()[1]-ax.get_xlim()[0]) * 0.002 * (seed-0.5)
-        dy = (ax.get_ylim()[1]-ax.get_ylim()[0]) * 0.004 * (seed-0.5)
-        pos[model] = [x+dx, y+dy]
-
-    xmin,xmax = ax.get_xlim(); ymin,ymax = ax.get_ylim()
-    models = [m for (m, *_rest) in points]
-
-    for _ in range(iters):
-        moved = 0
-        for i, mi in enumerate(models):
-            xi, yi = pos[mi]
-            wi, hi = approx_text_bbox(xi, yi, labels[i], ax)
-            for j in range(i+1, len(models)):
-                mj = models[j]
-                xj, yj = pos[mj]
-                wj, hj = approx_text_bbox(xj, yj, labels[j], ax)
-                sep_x = max(wi, wj) * MIN_SEP_X_CHARS
-                sep_y = max(hi, hj) * MIN_SEP_Y_LINES
-                if abs(xi-xj) < (wi+wj+sep_x) and abs(yi-yj) < (hi+hj+sep_y):
-                    vx, vy = xi-xj, yi-yj
-                    norm = math.hypot(vx, vy) or 1.0
-                    ux, uy = vx/norm, vy/norm
-                    step = strength * norm
-                    xi += ux*step; yi += uy*step
-                    xj -= ux*step; yj -= uy*step
-                    pos[mi] = [xi, yi]; pos[mj] = [xj, yj]; moved += 1
-            # keep inside plot area with small margins
-            xm = (xmax-xmin)*0.01; ym = (ymax-ymin)*0.01
-            xi = min(max(xi, xmin+xm), xmax-xm)
-            yi = min(max(yi, ymin+ym), ymax-ym)
-            pos[mi] = [xi, yi]
-        if moved == 0:
-            break
-    return pos
+    return repel(points,labels,ax,fontsize=FONT_SIZE,iters=iters,strength=strength,
+                 min_sep_x=MIN_SEP_X_CHARS,min_sep_y=MIN_SEP_Y_LINES)
 
 # ===================== Label selection strategies =====================
 def select_labels_per_family(points, k_per_family=1):
@@ -234,9 +181,10 @@ def plot_scatter(points, fam_count, dataset, metric, out_path,
                 ha="left", va="center"
             )
 
-    os.makedirs(os.path.dirname(out_path), exist_ok=True)
+    os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
     plt.tight_layout()
     plt.savefig(out_path)
+    plt.close()
     print(f"Saved: {out_path}")
 
 # ================================ Runner =================================

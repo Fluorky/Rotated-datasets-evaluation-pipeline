@@ -13,7 +13,6 @@ from contextlib import closing, redirect_stdout
 from pathlib import Path
 import sqlite3
 from types import SimpleNamespace
-import tempfile
 import shutil
 
 import numpy as np
@@ -24,7 +23,9 @@ from src.analysis.log_ingestor import ingest_panel
 from src.analysis.confusion_validation import validate_counts
 from src.analysis.provenance import write_manifest, verify_manifest, file_sha256
 from src.analysis.rotation_metrics import rotation_names_for_eval, midpoint, delta_deg, bin_delta
-from src.utils.db_handler import verify_snapshot
+from src.utils.db_handler import SCHEMA_VERSION, verify_snapshot
+from src.analysis.report_publication import new_report
+from src.analysis.inventory import load_expected, require_complete, pair_key
 from src.scripts.regenerate_rotation_results import regenerate
 from src.scripts.plot_perf_vs_time_scatter import plot
 
@@ -142,9 +143,9 @@ def reproduce(root, out, expected_panel=DEFAULT_EXPECTED, *, datasets=DATASETS):
     datasets = tuple(datasets)
     if not datasets or len(set(datasets))!=len(datasets) or not set(datasets)<=set(DATASETS):
         raise ValueError('Invalid dataset selection')
-    out.parent.mkdir(parents=True,exist_ok=True)
-    stage=Path(tempfile.mkdtemp(prefix='.publication-',dir=out.parent))
-    try:
+    if not root.is_dir():
+        raise ValueError('Missing source directory')
+    with new_report(out) as stage:
         db = stage/'panel.sqlite'
         panel_copy = stage/'expected_panel.json'
         shutil.copyfile(expected_panel,panel_copy)
@@ -178,14 +179,97 @@ def reproduce(root, out, expected_panel=DEFAULT_EXPECTED, *, datasets=DATASETS):
                        supplementary=['matched_midpoint','fixed30'],
                        limitations=['historical checkpoint bytes unverified','timer boundaries unverified',
                                     'semantic class mapping unavailable','source archive assumed quiescent'])
-        verify_manifest(stage,scope=scope)
-        if out.exists():
-            raise FileExistsError(out)
-        stage.rename(out)
-    finally:
-        if stage.exists():
-            shutil.rmtree(stage)
+        verify_publication(stage)
     return out
+
+
+def verify_publication(root):
+    """Check root hashes, declared inventory, database and nested report scopes.
+
+    These checks establish internal consistency, not a trusted signature or
+    re-verification of source checkpoint bytes. Open SQLite read-only.
+    """
+    root = Path(root)
+    record = verify_manifest(root)
+    scope = record['scope']
+    datasets = scope.get('datasets')
+    if (not isinstance(datasets, list) or not datasets or
+            len(set(datasets)) != len(datasets) or not set(datasets) <= set(DATASETS) or
+            scope != {'panel':'publication', 'datasets':datasets, 'metric':'micro',
+                      'protocol':'historical_midpoint'}):
+        raise ValueError('Invalid publication scope')
+    snapshots = record.get('snapshots')
+    if not isinstance(snapshots, dict) or set(snapshots) != set(datasets):
+        raise ValueError('Missing or unexpected publication snapshot')
+    panel = root/'expected_panel.json'
+    if file_sha256(panel) != record.get('expected_panel_sha256'):
+        raise ValueError('Expected panel digest mismatch')
+    with closing(sqlite3.connect((root/'panel.sqlite').resolve().as_uri()+'?mode=ro', uri=True)) as db:
+        db.execute('BEGIN')
+        if db.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
+            raise ValueError('Unexpected publication database schema')
+        if db.execute('PRAGMA integrity_check').fetchall() != [('ok',)] or db.execute('PRAGMA foreign_key_check').fetchone():
+            raise ValueError('Publication database integrity failure')
+        expected_scopes = {(s,d,'publication','micro') for d,s in snapshots.items()}
+        if set(db.execute('SELECT snapshot,dataset,panel,metric FROM snapshots')) != expected_scopes:
+            raise ValueError('Publication database scope mismatch')
+        for dataset, snapshot in snapshots.items():
+            verify_snapshot(db,snapshot)
+            pairs, _ = load_expected(panel,dataset,'publication')
+            values = {(m,c):a for m,c,a in db.execute('SELECT model,scenario,accuracy FROM quality WHERE snapshot=?',(snapshot,))}
+            require_complete((pair_key(dataset,m,c) for m,c in values),pairs)
+            folder = root/dataset
+            timing = json.loads((folder/'timing/MANIFEST.json').read_text(encoding='utf8'))
+            angular = json.loads((folder/'angular/MANIFEST.json').read_text(encoding='utf8'))
+            if any(timing.get(k) != v for k,v in dict(dataset=dataset,panel='publication',metric='micro',snapshot=snapshot).items()):
+                raise ValueError('Timing report scope mismatch')
+            if (angular.get('dataset') != dataset or angular.get('metric') != 'micro' or
+                    angular.get('protocols') != ['historical_midpoint','matched_midpoint','fixed30'] or
+                    angular.get('imputation') is not False):
+                raise ValueError('Angular report scope mismatch')
+            models = len({m for m,c in values})
+            if any(m.get('n_pairs') != len(values) or m.get('n_models') != models for m in (timing,angular)):
+                raise ValueError('Report population mismatch')
+            # Bind the actual pair export to the committed quality rows.
+            seen = set()
+            with (folder/'raw_pairs.csv').open(encoding='utf8',newline='') as stream:
+                for row in csv.DictReader(stream):
+                    key = row['model'],row['test_case_raw']
+                    if key in seen or key not in values or float(row['accuracy']) != values[key]:
+                        raise ValueError('Pair export disagrees with database')
+                    seen.add(key)
+            if seen != set(values):
+                raise ValueError('Incomplete pair export')
+            # Nested source inventory and every ranking identity must refer to the same snapshot.
+            from src.analysis.efficiency import read_report
+            matches = read_report(folder/'timing',dataset,'micro')
+            from math import isclose
+            from statistics import mean
+            scores,paths=defaultdict(list),defaultdict(set)
+            for model,acc,path in db.execute('SELECT model,accuracy,checkpoint_path FROM quality WHERE snapshot=?',(snapshot,)):
+                scores[model].append(acc); paths[model].add(path)
+            quality_paths={m:next(iter(ps)) if len(ps)==1 else None for m,ps in paths.items()}
+            with (folder/'timing/ranking_quality.csv').open(encoding='utf8',newline='') as stream:
+                quality=list(csv.DictReader(stream))
+            if (len(quality)!=len(scores) or {r['model'] for r in quality}!=set(scores) or
+                    any(not isclose(float(r['avg']),mean(scores[r['model']]),rel_tol=0,abs_tol=1e-12) or
+                        (r['checkpoint_path'] or None)!=quality_paths[r['model']] for r in quality)):
+                raise ValueError('Quality ranking disagrees with database')
+            eligible={m:float(seconds) for m,path,seconds,error in db.execute(
+                'SELECT model,checkpoint_path,seconds,error FROM runs WHERE snapshot=?',(snapshot,))
+                if seconds is not None and not error and path and quality_paths.get(m)==path}
+            if (len(matches)!=timing.get('eligible') or len(matches)!=len(eligible) or
+                    {r['model'] for r in matches}!=set(eligible) or
+                    any(not isclose(r['time_s'],eligible[r['model']],rel_tol=0,abs_tol=1e-12) or
+                        not isclose(float(r['min_scenario_perf']),min(scores[r['model']])/eligible[r['model']],rel_tol=0,abs_tol=1e-12)
+                        for r in matches)):
+                raise ValueError('Timing ranking disagrees with database')
+            with (folder/'timing/sources.csv').open(encoding='utf8',newline='') as stream:
+                rows = [(r['kind'],r['relative_path'],r['sha256']) for r in csv.DictReader(stream)]
+            actual = set(db.execute('SELECT kind,path,sha256 FROM sources WHERE snapshot=?',(snapshot,)))
+            if len(rows) != len(actual) or set(rows) != actual:
+                raise ValueError('Source inventory mismatch')
+    return record
 
 
 def main():
@@ -199,7 +283,7 @@ def main():
     if args.command=='run':
         print(reproduce(args.root,args.out,args.expected_panel,datasets=args.datasets))
     else:
-        print('Verified',len(verify_manifest(args.out)['files']),'files')
+        print('Verified',len(verify_publication(args.out)['files']),'files and database snapshots')
 
 if __name__=='__main__':
     main()

@@ -455,3 +455,7 @@ This repository is licensed under the MIT License. See the [LICENSE](LICENSE) fi
 ## V5.4-rc1 historical reproduction
 
 See [REPRODUCIBILITY_V5_4_RC1.md](REPRODUCIBILITY_V5_4_RC1.md) for the new strict panel command and [AUDIT_V5_4_RC1.md](AUDIT_V5_4_RC1.md) for validation and unresolved acceptance items. Use a fresh schema-54 database; existing databases are not migrated in place.
+
+## V5.4-rc3 integration candidate
+
+See [AUDIT_V5_4_RC3.md](AUDIT_V5_4_RC3.md). The publication `verify` command now checks both managed artifacts and database consistency. Use a new output directory for reproduction; verified reports are not modified by diagnostic summary commands. Legacy comparisons require explicit opt-in.

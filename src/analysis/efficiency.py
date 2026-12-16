@@ -45,6 +45,8 @@ def digest(path):
 def read_report(root, dataset=None, metric=None):
     root = Path(root)
     manifest = json.loads((root / 'MANIFEST.json').read_text(encoding='utf8'))
+    if manifest.get('version') not in ('5.2', '5.4'):
+        raise ValueError('Unsupported ranking manifest version')
     if manifest.get('version') == '5.4':
         from src.analysis.provenance import _files
         if _files(root) != manifest['files']:

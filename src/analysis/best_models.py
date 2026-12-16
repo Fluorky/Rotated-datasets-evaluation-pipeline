@@ -1,173 +1,141 @@
-# src/analysis/best_models.py
-from __future__ import annotations
+"""Diagnostic rankings on explicitly matched train and test panels.
 
-import re
+The publication's historical broad-scenario metrics remain unchanged. Legacy
+heatmaps have no verified snapshot identity and require explicit opt-in.
+"""
 from pathlib import Path
-from typing import Dict, List, Optional
 
 import pandas as pd
 
-
-# ------------------------- helpers -------------------------
-
-def _shorten_label(s: str) -> str:
-    """Trim long prefixes like 'arch-activation_...' from training labels."""
-    return re.sub(r'^.+?-[^-]+-[^_]+_', '', s)
-
-def _category(name: str) -> str:
-    """Bucket a test column into dataset / merged / rotated / other."""
-    n = name.lower()
-    if n.startswith("dataset"):
-        return "dataset"
-    if n.startswith("merged"):
-        return "merged"
-    if n.startswith("rotated"):
-        return "rotated"
-    return "other"
-
-def _load_group_csvs(results_root: Path, dataset_name: str) -> Dict[str, pd.DataFrame]:
-    """
-    Read all accuracy matrices created by learning_matrix.py:
-      <results_root>/<dataset>/accuracy_matrix_<group_key>.csv
-    Return: { group_key -> DataFrame }
-    """
-    base = Path(results_root) / dataset_name
-    out: Dict[str, pd.DataFrame] = {}
-    for csv in sorted(base.glob("accuracy_matrix_*.csv")):
-        group_key = csv.stem.replace("accuracy_matrix_", "")
-        from src.analysis.geometry import load_matrix
-        df = load_matrix(csv)
-        df.index.name = None
-        out[group_key] = df
-    return out
-
-def _to_long(df: pd.DataFrame, group_key: str) -> pd.DataFrame:
-    """Matrix -> long format: columns [group, train_label, test_case, acc]."""
-    if df.empty:
-        return pd.DataFrame(columns=["group", "train_label", "test_case", "acc"])
-    long = df.reset_index().melt(id_vars=df.index.name or "index",
-                                 var_name="test_case", value_name="acc")
-    long.rename(columns={df.index.name or "index": "train_label"}, inplace=True)
-    long["group"] = group_key
-    return long[["group", "train_label", "test_case", "acc"]]
+from src.analysis.comparisons import identity, dataset_of
+from src.analysis.geometry import load_matrix
+from src.analysis.rotation_metrics import canonical_scenario, rotation_names_for_eval
+from src.analysis.provenance import file_sha256, write_manifest, verify_manifest
+from src.analysis.report_publication import new_report
 
 
-# ------------------------- main API -------------------------
+def _category(name):
+    return next((p for p in ('dataset','merged','rotated') if name.lower().startswith(p)), 'other')
 
-def summarize_best_models(dataset_name: str, results_root: Path, out_dir: Optional[Path] = None) -> None:
-    """
-    Rank models for a dataset using the accuracy matrices already generated.
 
-    Produces three CSVs (and prints handy Top-5 to console):
-    - winners_by_test_case.csv   → for each test column, the single best (model, train) and its accuracy
-    - overall_top_models.csv     → averages across ALL columns per (model=arch+transform, train_label-short)
-    - overall_top_by_model.csv   → averages across ALL columns per model only (arch+transform)
-    - category_top_models.csv    → averages per category (dataset / merged / rotated / other) per (model, train)
+def _legacy_rows(base,dataset):
+    rows = []
+    sources = {}
+    groups = set()
+    for path in sorted(base.glob('accuracy_matrix_*.csv')):
+        group = identity(path.stem.removeprefix('accuracy_matrix_'))
+        if not all(group) or group in groups:
+            raise ValueError(f'Invalid or duplicate model group: {path.name}')
+        groups.add(group)
+        digest = file_sha256(path)
+        frame = load_matrix(path)
+        if file_sha256(path) != digest:
+            raise ValueError(f'Matrix changed during read: {path.name}')
+        sources[path.name] = digest
+        for train,row in frame.iterrows():
+            for test,acc in row.items():
+                declared = dataset_of(train,test)
+                if declared is not None and declared!=dataset:
+                    raise ValueError('Legacy matrix scenario belongs to another dataset')
+                rows.append(dict(group='_'.join(group), train=canonical_scenario(train),
+                                 test=canonical_scenario(test), run='', accuracy=float(acc)))
+    if not rows:
+        raise ValueError('No accuracy matrices')
+    return pd.DataFrame(rows),sources
 
-    Parameters
-    ----------
-    dataset_name : str
-        The dataset folder name used by learning_matrix.py (e.g., "GTSRB_RGB").
-    results_root : Path
-        The parent folder containing <dataset>/accuracy_matrix_*.csv.
-    out_dir : Optional[Path]
-        Where to write the summary CSVs. Defaults to <results_root>/<dataset>/summary.
-    """
-    group_dfs = _load_group_csvs(results_root, dataset_name)
-    if not group_dfs:
-        print(f"❌ No accuracy_matrix_*.csv found under: {results_root}/{dataset_name}")
-        return
 
-    # Concatenate all groups into one long dataframe
-    long_parts: List[pd.DataFrame] = []
-    for gk, df in group_dfs.items():
-        long_parts.append(_to_long(df, gk))
-    all_long = pd.concat(long_parts, ignore_index=True)
+def _publication_rows(root,dataset):
+    from src.scripts.reproduce_publication import verify_publication
+    record = verify_publication(root)
+    if dataset not in record['scope']['datasets']:
+        raise ValueError('Dataset is not present in the publication')
+    relative = f'{dataset}/raw_pairs.csv'
+    path = root/relative
+    rows = []
+    raw = pd.read_csv(path)
+    for row in raw.itertuples(index=False):
+        train,test = rotation_names_for_eval(row.model,row.test_case_raw)
+        group = identity(row.model)
+        if not all(group):
+            raise ValueError(f'Unknown architecture/transform: {row.model}')
+        rows.append(dict(group='_'.join(group),train=canonical_scenario(train),
+                         test=canonical_scenario(test),run=row.model,accuracy=row.accuracy))
+    sources = {'MANIFEST.json':file_sha256(root/'MANIFEST.json'), relative:record['files'][relative]}
+    if file_sha256(path) != sources[relative]:
+        raise ValueError('Publication pair export changed during read')
+    return pd.DataFrame(rows),sources,record['snapshots'][dataset]
 
-    all_long["acc"] = pd.to_numeric(all_long["acc"], errors="coerce")
-    all_long.dropna(subset=["acc"], inplace=True)
 
-    # Convenience columns
-    all_long["model"] = all_long["group"]                # arch + transform
-    all_long["train_short"] = all_long["train_label"].map(_shorten_label)
-    all_long["category"] = all_long["test_case"].map(_category)
+def summarize_rows(rows):
+    """Return deterministic tables and the exact matched diagnostic panels."""
+    if rows.empty or rows.duplicated(['group','train','test']).any():
+        raise ValueError('Empty or ambiguous experiment matrix')
+    if not rows.accuracy.between(0,1).all():
+        raise ValueError('Missing or invalid accuracy')
+    panels = []
+    for _,run in rows.groupby(['group','train']):
+        if run.run.nunique()!=1:
+            raise ValueError('Multiple run identities in one training row')
+        panels.append(set(run.test))
+    tests = set.intersection(*panels)
+    if not tests:
+        raise ValueError('No common test panel')
+    observed = rows[rows.test.isin(tests)].copy()
+    trains = set.intersection(*(set(g.train) for _,g in observed.groupby('group')))
+    if not trains:
+        raise ValueError('No common training panel for family comparison')
+    observed['category'] = observed.test.map(_category)
+    keys=['group','train','run']
+    winners = (observed.sort_values(['test','accuracy','group','train','run'],
+                                    ascending=[True,False,True,True,True])
+               .drop_duplicates('test')[['test','accuracy',*keys]]
+               .rename(columns={'test':'test_case','accuracy':'best_acc','group':'best_model',
+                                'train':'best_train_label','run':'run_identity'}))
+    runs = observed.groupby(keys,as_index=False,dropna=False).agg(mean_acc=('accuracy','mean'),n_pairs=('accuracy','size'))
+    families = (observed[observed.train.isin(trains)].groupby('group',as_index=False)
+                .agg(mean_acc=('accuracy','mean'),n_pairs=('accuracy','size'),n_train=('train','nunique')))
+    categories = observed.groupby(keys+['category'],as_index=False).agg(mean_acc=('accuracy','mean'),n_pairs=('accuracy','size'))
+    tables = {'winners_by_test_case.csv':winners}
+    for name,table in [('overall_top_models',runs),('overall_top_by_model',families),('category_top_models',categories)]:
+        table=table.rename(columns={'group':'model','train':'train_label','run':'run_identity'})
+        tables[name+'.csv']=table.sort_values(['mean_acc','model'],ascending=[False,True],kind='stable')
+    return tables,dict(test_panel=sorted(tests),family_train_panel=sorted(trains),
+                       observed_pairs=len(rows),common_test_pairs=len(observed),
+                       matched_family_pairs=int(families.n_pairs.sum()))
 
-    # 1) Winner per test column
-    winners = (
-        all_long.sort_values(["test_case", "acc", "model", "train_short"],
-                             ascending=[True, False, True, True])
-                .groupby("test_case", as_index=False)
-                .first()
-                .loc[:, ["test_case", "acc", "model", "train_label", "train_short"]]
-                .rename(columns={"acc": "best_acc",
-                                 "model": "best_model",
-                                 "train_label": "best_train_label"})
-    )
 
-    # 2) Overall average by (model, train_short)
-    overall_by_run = (
-        all_long.groupby(["model", "train_short"], as_index=False)["acc"]
-                .mean()
-                .rename(columns={"acc": "mean_acc"})
-                .sort_values("mean_acc", ascending=False)
-    )
-
-    # 3) Overall average by model only (ignore train label)
-    overall_by_model = (
-        all_long.groupby(["model"], as_index=False)["acc"]
-                .mean()
-                .rename(columns={"acc": "mean_acc"})
-                .sort_values("mean_acc", ascending=False)
-    )
-
-    # 4) Category-wise averages per (model, train_short)
-    cat_frames: List[pd.DataFrame] = []
-    for cat in ["dataset", "merged", "rotated", "other"]:
-        sub = all_long[all_long["category"] == cat]
-        if sub.empty:
-            continue
-        agg = (sub.groupby(["model", "train_short"], as_index=False)["acc"]
-                    .mean()
-                    .rename(columns={"acc": f"mean_acc_{cat}"}))
-        agg["category"] = cat
-        cat_frames.append(agg.sort_values(f"mean_acc_{cat}", ascending=False))
-    cat_summary = pd.concat(cat_frames, ignore_index=True) if cat_frames else pd.DataFrame()
-
-    # Output paths
-    if out_dir is None:
-        out_dir = Path(results_root) / dataset_name / "summary"
-    out_dir.mkdir(parents=True, exist_ok=True)
-
-    winners_csv = out_dir / "winners_by_test_case.csv"
-    overall_runs_csv = out_dir / "overall_top_models.csv"
-    overall_models_csv = out_dir / "overall_top_by_model.csv"
-    cat_csv = out_dir / "category_top_models.csv"
-
-    winners.to_csv(winners_csv, index=False)
-    overall_by_run.to_csv(overall_runs_csv, index=False)
-    overall_by_model.to_csv(overall_models_csv, index=False)
-    if not cat_summary.empty:
-        cat_summary.to_csv(cat_csv, index=False)
-
-    print(f"✅ Saved: {winners_csv}")
-    print(f"✅ Saved: {overall_runs_csv}")
-    print(f"✅ Saved: {overall_models_csv}")
-    if not cat_summary.empty:
-        print(f"✅ Saved: {cat_csv}")
-
-    # Console Top-5 quick view
-    def top5(df: pd.DataFrame, col: str) -> pd.Series:
-        return df.set_index(list(df.columns[:-1]))[col].sort_values(ascending=False).head(5)
-
-    print("\n🏆 Overall Top-5 (by model only):")
-    print(overall_by_model.set_index("model")["mean_acc"].head(5).to_string())
-
-    print("\n🏆 Overall Top-5 (by model + train label):")
-    print(overall_by_run.set_index(["model", "train_short"])["mean_acc"].head(5).to_string())
-
-    for cat in ["dataset", "merged", "rotated"]:
-        part = cat_summary[cat_summary["category"] == cat]
-        if not part.empty:
-            col = f"mean_acc_{cat}"
-            print(f"\n🏆 Top-5 in category '{cat}':")
-            print(part.set_index(["model", "train_short"])[col].head(5).to_string())
+def summarize_best_models(dataset_name, results_root, out_dir=None, *, publication_root=None, allow_legacy=False):
+    """Write new diagnostic artifacts, never overwrite a verified publication."""
+    if publication_root is not None and allow_legacy:
+        raise ValueError("Select one source policy")
+    if publication_root is not None:
+        base = Path(publication_root).resolve()
+        rows,sources,snapshot = _publication_rows(base,dataset_name)
+        source_status = 'verified_publication_snapshot'
+        destination = Path(out_dir) if out_dir is not None else base.with_name(f'{base.name}-{dataset_name}-summary')
+        if destination.resolve().is_relative_to(base):
+            raise ValueError('Summary must not modify the publication tree')
+    else:
+        if not allow_legacy:
+            raise ValueError('Use a verified publication root or explicitly allow unverified legacy matrices')
+        base = Path(results_root)/dataset_name
+        rows,sources = _legacy_rows(base,dataset_name)
+        snapshot = None
+        source_status = 'legacy/unverified'
+        destination = Path(out_dir) if out_dir is not None else base/'summary'
+    tables,panels = summarize_rows(rows)
+    with new_report(destination) as stage:
+        for name,table in tables.items():
+            table.to_csv(stage/name,index=False)
+        for rel,digest in sources.items():
+            if file_sha256(base/rel)!=digest:
+                raise ValueError(f'Source changed while generating summary: {rel}')
+        scope = {'dataset':dataset_name,'metric':'micro' if snapshot else 'unverified_fraction',
+                 'protocol':'matched_test_and_family_train_diagnostic','snapshot':snapshot}
+        write_manifest(stage,scope,source_status=source_status,sources=sources,panels=panels,
+                       limitations=['descriptive rankings; not paired statistical inference',
+                                    'legacy matrices do not establish full model identity'] if not snapshot else
+                                   ['descriptive rankings; not paired statistical inference'])
+        verify_manifest(stage,scope=scope)
+    print(f'Saved diagnostic summary: {destination} ({source_status})')
+    return destination

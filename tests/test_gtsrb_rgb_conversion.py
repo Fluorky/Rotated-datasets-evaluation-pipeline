@@ -68,7 +68,7 @@ def test_save_as_idx_skips_corrupt_png_but_keeps_valid_images(tmp_path, capsys):
     (image_dir / "README.txt").write_text("ignore me")
 
     output_prefix = tmp_path / "out" / "test"
-    save_as_idx(str(image_dir), str(output_prefix))
+    save_as_idx(str(image_dir), str(output_prefix), allow_corrupt=True)
 
     images = np.load(f"{output_prefix}_images.npy")
     labels = np.load(f"{output_prefix}_labels.npy")
