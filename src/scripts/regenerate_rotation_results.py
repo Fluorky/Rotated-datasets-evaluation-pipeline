@@ -61,6 +61,13 @@ def load(args):
     d[['family','polar','train','test']]=pd.DataFrame(parsed,index=d.index)
     normalized = d.assign(train=d.train.map(canonical_scenario),test=d.test.map(canonical_scenario))
     if normalized.duplicated(['family','polar','train','test']).any(): raise ValueError('Duplicate normalized scenario pair')
+    from src.analysis.inventory import pair_key, load_expected, require_complete
+    observed = [pair_key(args.dataset,m,c) for m,c in zip(d.model,d.test_case_raw)]
+    if getattr(args,'expected_panel',None):
+        expected, classes = load_expected(args.expected_panel,args.dataset,'publication')
+        require_complete(observed, expected)
+        if not args.raw_pairs and shape != (classes,classes):
+            raise ValueError('Unexpected class count')
     if set(zip(d.family,d.polar))!=GROUPS: raise ValueError('Expected all eight family/transform combinations')
     d['train_angle']=d.train.map(fixed); d['test_angle']=d.test.map(fixed)
     d['mid_delta']=[delta(midpoint(t),midpoint(v)) for t,v in zip(d.train,d.test)]
@@ -101,7 +108,10 @@ def plots(fam,curves,out,stem,dataset,description):
     plt.close(fig)
 
 def main():
-    p=argparse.ArgumentParser(description=__doc__);src=p.add_mutually_exclusive_group(required=True);src.add_argument('--raw-pairs',type=Path);src.add_argument('--cm-root',type=Path);p.add_argument('--dataset',required=True);p.add_argument('--out',required=True,type=Path);args=p.parse_args()
+    p=argparse.ArgumentParser(description=__doc__);src=p.add_mutually_exclusive_group(required=True);src.add_argument('--raw-pairs',type=Path);src.add_argument('--cm-root',type=Path);p.add_argument('--dataset',required=True);p.add_argument('--out',required=True,type=Path);p.add_argument('--expected-panel',type=Path);args=p.parse_args()
+    return regenerate(args)
+
+def regenerate(args):
     out=args.out
     if out.exists() and any(out.iterdir()): raise ValueError(f'Output directory must be empty: {out}')
     d=load(args)
@@ -129,5 +139,5 @@ def main():
         m=s.groupby(keys+['model','train_angle']).accuracy.mean().rename('avg_fixed_panel').reset_index();m.to_csv(out/'fixed30_train_comparison.csv',index=False)
         text=f'{args.dataset}: {len(d)} pairs; {d.model.nunique()} models; {len(common)} shared train/test pairs per family; fixed panel {len(s)} pairs (144 per family).\n\nFixed30 sensitivity results:\n{fam.to_string()}\n\nHistorical midpoint is a scenario-proxy analysis: merged/full-range midpoint and some plus_non_rotated tokens are ambiguous, not exact rotation distances. Fixed30 uses 12 fixed train angles and 12 fixed test angles, 7 delta bins, no imputation. Worst is minimum mean-bin accuracy per model (then family mean), not minimum individual scenario. AUC measures angular-average accuracy, not stability alone. No timing claims.\n'
         (out/'SUMMARY.txt').write_text(text,encoding='utf-8');print(text)
-        (out/'MANIFEST.json').write_text(json.dumps({'analysis_version':'v5','dataset':args.dataset,'metric':'micro','n_pairs':len(d),'n_models':int(d.model.nunique()),'shared_pairs_per_family':len(common),'source':str((args.raw_pairs or args.cm_root).resolve()),'source_kind':'raw_pairs_csv' if args.raw_pairs else 'confusion_matrices','protocols':['historical_midpoint','matched_midpoint','fixed30'],'imputation':False},indent=2),encoding='utf-8')
+        (out/'MANIFEST.json').write_text(json.dumps({'analysis_version':'v5','dataset':args.dataset,'metric':'micro','n_pairs':len(d),'n_models':int(d.model.nunique()),'shared_pairs_per_family':len(common),'source':(args.raw_pairs or args.cm_root).name,'source_kind':'raw_pairs_csv' if args.raw_pairs else 'confusion_matrices','protocols':['historical_midpoint','matched_midpoint','fixed30'],'imputation':False},indent=2),encoding='utf-8')
 if __name__=='__main__':main()

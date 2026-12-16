@@ -31,9 +31,9 @@ def join(quality, timing):
             raise ValueError(f'Invalid accuracy or duration for {k}')
         expected = avg / seconds
         perf = float(t[k].get('avg_perf', expected))
-        if not math.isfinite(perf) or not math.isclose(perf, expected, rel_tol=0, abs_tol=TOLERANCE):
+        if not math.isfinite(perf) or perf < 0 or not math.isclose(perf, expected, rel_tol=0, abs_tol=TOLERANCE):
             raise ValueError(f'Inconsistent avg_perf for {k}')
-        rows.append(dict(t[k], avg=avg, time_s=seconds, avg_perf=perf))
+        rows.append(dict(t[k], avg=avg, time_s=seconds, avg_perf=expected))
     return (rows, sorted(q[k]['model'] for k in q.keys() - matches),
             sorted(t[k]['model'] for k in t.keys() - matches))
 
@@ -45,6 +45,10 @@ def digest(path):
 def read_report(root, dataset=None, metric=None):
     root = Path(root)
     manifest = json.loads((root / 'MANIFEST.json').read_text(encoding='utf8'))
+    if manifest.get('version') == '5.4':
+        from src.analysis.provenance import _files
+        if _files(root) != manifest['files']:
+            raise ValueError('Modified, missing or unexpected ranking artifact')
     if ((dataset and dataset != manifest['dataset']) or
             (metric and metric != manifest['metric'])):
         raise ValueError('Wrong report scope')

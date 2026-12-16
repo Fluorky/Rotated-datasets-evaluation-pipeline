@@ -507,16 +507,47 @@ def rotate_and_save_ranges_npy(
     X, y = _load_npy_pair(images_in, labels_in)
     X = _ensure_chw(X)  # N,C,H,W
 
+    ranges = list(ranges)
+    if len(set(ranges)) != len(ranges) or any(not 0 <= a < b <= 360 for a,b in ranges):
+        raise ValueError('Invalid or duplicate ranges')
+    from src.analysis.provenance import file_sha256, derivation_fingerprint
+    if X.shape[0] != len(y):
+        raise ValueError('Image/label length mismatch')
+    contract = dict(schema=1, split=split, seed=seed, ranges=[list(r) for r in ranges],
+                    images_sha256=file_sha256(images_in), labels_sha256=file_sha256(labels_in),
+                    derivation=derivation_fingerprint())
+    states = []
+    for a,b in ranges:
+        folder = Path(base_out) / f"rotated-{a}-{b}"
+        pair = (folder/f'{split}_images.npy', folder/f'{split}_labels.npy')
+        count = sum(p.exists() for p in pair)
+        if not overwrite and count == 1:
+            raise ValueError(f'Partial NPY output: {pair}')
+        states.append((folder,pair,count))
+    mixed = any(count==2 for _,_,count in states) and any(count==0 for _,_,count in states)
+    if not overwrite:
+        for folder,pair,count in states:
+            if count!=2:
+                continue
+            proof=folder/f'{split}_generation.json'
+            if not proof.exists():
+                if mixed:
+                    raise ValueError(f'Cannot resume unverified legacy range: {folder}')
+                # Preserve complete legacy data without certifying its provenance.
+                continue
+            evidence=json.loads(proof.read_text(encoding='utf8'))
+            if evidence != dict(contract, outputs={p.name:file_sha256(p) for p in pair}):
+                raise ValueError(f'Generation provenance mismatch: {folder}')
     for (a, b) in ranges:
         out_dir = os.path.join(base_out, f"rotated-{a}-{b}")
         images_out, labels_out = _npy_out_paths(out_dir, split)
 
+        # Consume draws even when a complete range is skipped.
+        angles = rng.uniform(low=a, high=b, size=(X.shape[0],)).astype(np.float32)
         if os.path.exists(images_out) and os.path.exists(labels_out) and not overwrite:
             print(f"⏩ Skipping existing range {a}-{b}° for {split}")
             continue
         os.makedirs(out_dir, exist_ok=True)
-        # draw per-image angle
-        angles = rng.uniform(low=a, high=b, size=(X.shape[0],)).astype(np.float32)
         # rotate one by one (keeps memory bounded)
         Xr = np.empty_like(X)
         for i in range(X.shape[0]):
@@ -528,6 +559,11 @@ def rotate_and_save_ranges_npy(
             Xr_save = np.transpose(Xr, (0, 2, 3, 1))
         images_out, labels_out = _npy_out_paths(out_dir, split)
         _save_npy_pair(images_out, labels_out, Xr_save, y)
+        proof = Path(out_dir) / f'{split}_generation.json'
+        temporary = proof.with_suffix('.tmp')
+        temporary.write_text(json.dumps(dict(contract, outputs={Path(p).name:file_sha256(p)
+                                          for p in (images_out,labels_out)}),indent=2),encoding='utf8')
+        temporary.replace(proof)
 
 def merge_npy_dirs(
     input_dirs: List[str],

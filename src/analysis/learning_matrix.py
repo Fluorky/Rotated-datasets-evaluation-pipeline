@@ -119,6 +119,7 @@ def process_dataset(dataset_name: str, logs_base: Path, output_base: Path):
         return
 
     evidence = defaultdict(list)
+    row_models = {}
     all_values: List[float] = []
 
     for log_file in sorted(log_files):
@@ -139,6 +140,9 @@ def process_dataset(dataset_name: str, logs_base: Path, output_base: Path):
         value, correct, total = accuracy(records[0])
         train, test = rotation_names_for_eval(model, test_label)
         group = f"{arch}_{act}"
+        row_key = group, canonical_scenario(train)
+        if row_models.setdefault(row_key, model) != model:
+            raise ValueError(f'Multiple model identities for heatmap row: {row_key}')
         row = results[group][train]
         if canonical_scenario(test) in {canonical_scenario(t) for t in row}:
             raise ValueError(f"Duplicate test: {log_file}")

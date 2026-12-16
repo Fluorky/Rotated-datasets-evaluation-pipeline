@@ -1,3 +1,10 @@
+# V5.4-rc1
+
+- Address external E1–E7 regression specifications.
+- Bind snapshot integrity to derived rows, code and environment; new SQLite schema 54.
+- Add strict historical inventory, portable artifact verification and staged reproduction command.
+- Protect NPY range resume provenance. See AUDIT_V5_4_RC1.md for pending acceptance and remaining P2 scope.
+
 # Changelog
 
 ## V5.3 — Scientific metrics integrity

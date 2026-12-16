@@ -8,7 +8,7 @@ from src.utils.wsl_handler import sync_wsl_logs
 
 import ast
 import math
-from src.analysis.epoch_metrics import accuracy as parse_accuracy
+from src.analysis.epoch_metrics import accuracy as parse_accuracy, EPOCH
 
 
 _FLOAT_RE = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?"
@@ -101,7 +101,13 @@ def _parse_training(filepath, lines):
         elif re.search(r"\[Epoch.*?\]\s+Train Loss:", line):
             errors.add("malformed epoch")
         val = _VAL_RE.search(line)
-        if val and rows:
+        if val:
+            tags = list(EPOCH.finditer(line[:val.start()]))
+            if (not rows or len(tags) > 1 or
+                    (tags and int(tags[0][1]) != rows[-1]['epoch'])):
+                raise ValueError('Validation record does not identify current training epoch')
+            if rows[-1]['val_loss'] is not None or len(list(_VAL_RE.finditer(line))) != 1:
+                raise ValueError('Duplicate validation record')
             fraction, correct, total = parse_accuracy(f"{val[2]}/{val[3]} ({val[4]}%)")
             # V5.2 compatibility field is in percent. Keep lossless evidence too.
             rows[-1].update(val_loss=float(val[1]), accuracy=float(val[4]),
@@ -248,7 +254,7 @@ def _checkpoint(value):
     return str(path) if path.name and '..' not in path.parts else None
 
 
-def ingest_panel(root, db_path, dataset, panel, metric, *, replace=False):
+def ingest_panel(root, db_path, dataset, panel, metric, *, replace=False, expected_panel=None):
     """Build a complete in-memory inventory before opening the destination."""
     import hashlib
     import io
@@ -258,6 +264,9 @@ def ingest_panel(root, db_path, dataset, panel, metric, *, replace=False):
     from src.analysis.confusion_validation import validate_counts
     from src.analysis.rotation_metrics import canonical_scenario, rotation_names_for_eval
     from src.utils.db_handler import store_snapshot
+    from src.analysis.comparisons import dataset_of
+    from src.analysis.provenance import derivation_fingerprint
+    from src.analysis.inventory import load_expected, require_complete, pair_key, model_dataset
 
     if dataset not in ('MNIST', 'LEGO', 'GTSRB', 'GTSRB_RGB') or metric not in ('micro', 'macro'):
         raise ValueError('Unsupported dataset or metric')
@@ -277,6 +286,15 @@ def ingest_panel(root, db_path, dataset, panel, metric, *, replace=False):
         sources.append((kind, path.relative_to(root).as_posix(), digest))
         return data, digest
 
+    def check_dataset(model, cfg, *scenarios):
+        labels = [model, *scenarios]
+        if 'dataset' in cfg:
+            declared = cfg['dataset']
+            if not isinstance(declared, str) or declared.lower().replace('-', '_') not in {dataset.lower(), dataset.lower() + '_custom'}:
+                raise ValueError(f'Wrong dataset metadata: {model}: {declared!r}')
+        if model_dataset(model) != dataset or dataset_of(*labels) != dataset:
+            raise ValueError(f'Wrong dataset: {model}')
+
     seen = {}
     configs = {}
     for path in sorted((base / 'train').rglob('*_train.txt')):
@@ -289,6 +307,7 @@ def ingest_panel(root, db_path, dataset, panel, metric, *, replace=False):
         seen[model] = digest
         lines = data.decode('utf-8-sig').splitlines()
         cfg = configs[model] = _configuration(lines)
+        check_dataset(model, cfg)
         rows = _parse_training(path, lines)
         hardware = [s for s in lines if re.search(r'(?i)using device|devices available|GPU:|NVIDIA|hardware:', s)]
         error = rows[0]['timing_error'] if rows else 'no epochs'
@@ -308,8 +327,9 @@ def ingest_panel(root, db_path, dataset, panel, metric, *, replace=False):
         model, case = path.parts[-3:-1]
         if not ma._model_belongs_to_dataset(model, dataset):
             raise ValueError(f'Wrong dataset: {model}')
-        _, test = rotation_names_for_eval(model, case)
-        key = model, canonical_scenario(test)
+        train_scenario, test = rotation_names_for_eval(model, case)
+        check_dataset(model, {}, train_scenario, test)
+        key = pair_key(dataset, model, case)
         if key in pairs:
             raise ValueError(f'Duplicate pair: {key}')
         pairs.add(key)
@@ -321,16 +341,29 @@ def ingest_panel(root, db_path, dataset, panel, metric, *, replace=False):
             lines = read(log, 'test')[0].decode('utf-8-sig').splitlines()
             cfg = _configuration(lines)
             train = configs.get(model, {})
+            check_dataset(model, cfg, train_scenario, test)
             output = str(cfg.get('output_dir', '')).replace('\\', '/').rstrip('/')
-            fields = ('model', 'polar_transform', 'dataset', 'run_id', 'checkpoint_id')
+            # Dataset aliases have already been checked against the declared scope.
+            fields = ('model', 'polar_transform', 'run_id', 'checkpoint_id')
+            explicit = ('run_id', 'checkpoint_id', 'checkpoint_sha256')
             if (output.endswith(f'/confusion_matrices/{model}/{case}')
-                    and all(cfg[k] == train[k] for k in fields if k in cfg and k in train)):
+                    and all(cfg[k] == train[k] for k in fields if k in cfg and k in train)
+                    and all((k not in cfg and k not in train) or
+                            (cfg.get(k) is not None and cfg.get(k) == train.get(k))
+                            for k in explicit)):
                 proof = _checkpoint(cfg.get('model_path'))
         quality.append((model, case, accuracy(cm), proof))
     if len(shapes) != 1:
         raise ValueError('Missing or inconsistent confusion matrices')
+    expected_hash = None
+    if expected_panel is not None:
+        expected, classes = load_expected(expected_panel, dataset, panel)
+        require_complete(pairs, expected)
+        if shapes != {(classes, classes)}:
+            raise ValueError('Unexpected class count for declared panel')
+        expected_hash = hashlib.sha256(Path(expected_panel).read_bytes()).hexdigest()
     scope = dataset, panel, metric
-    payload = json.dumps(['5.2', scope, sorted(sources)], separators=(',', ':'))
+    payload = json.dumps(['5.4', derivation_fingerprint(), expected_hash, scope, sorted(sources)], separators=(',', ':'))
     snapshot = hashlib.sha256(payload.encode()).hexdigest()
     return store_snapshot(db_path, scope, snapshot,
                           dict(sources=sources, runs=runs, epochs=epochs, quality=quality), replace)

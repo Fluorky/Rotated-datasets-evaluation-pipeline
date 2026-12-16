@@ -196,7 +196,8 @@ def test_scope_and_legacy_protection(tmp_path):
     assert db.read_bytes() == old
     with sqlite3.connect(target) as conn:
         assert conn.execute('select count(*) from snapshots').fetchone()[0] == 4
-        assert conn.execute('pragma user_version').fetchone()[0] == 52
+        from src.utils.db_handler import SCHEMA_VERSION
+        assert conn.execute('pragma user_version').fetchone()[0] == SCHEMA_VERSION == 54
         assert conn.execute('pragma foreign_key_check').fetchall() == []
 
 

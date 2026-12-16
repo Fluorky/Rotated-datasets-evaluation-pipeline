@@ -197,13 +197,11 @@ def _model_belongs_to_dataset(model_name: str, dataset: str) -> bool:
     """
     Strict dataset guard to avoid mixing GTSRB with GTSRB_RGB.
     """
-    m = _upper(model_name)
-    ds = _upper(dataset)
-    if ds == "GTSRB_RGB":
-        return ("GTSRB_RGB" in m) or ("GTSRB-RGB" in m)
-    if ds == "GTSRB":
-        return ("GTSRB" in m) and ("GTSRB_RGB" not in m) and ("GTSRB-RGB" not in m)
-    return (ds in m)
+    from src.analysis.inventory import model_dataset
+    try:
+        return model_dataset(model_name) == _upper(dataset)
+    except ValueError:
+        return False
 
 
 # ============================ metrics: micro/macro ===========================
@@ -257,9 +255,9 @@ def _initialize_db(db_path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path)
     cur = conn.cursor()
 
-    if conn.execute("PRAGMA user_version").fetchone()[0] == 52:
+    if conn.execute("PRAGMA user_version").fetchone()[0] != 0:
         conn.close()
-        raise ValueError("Use efficiency for V5.2 snapshots")
+        raise ValueError("Use scoped efficiency reports for versioned snapshots")
 
     # Base table (legacy-compatible). If it already exists, this won't alter it.
     cur.execute("""
@@ -1267,14 +1265,15 @@ def export_panel(db_path, snapshot, destination, alpha=0.7, top_n=50):
         raise FileExistsError(destination)
     uri = Path(db_path).resolve().as_uri() + '?mode=ro'
     with closing(sqlite3.connect(uri, uri=True)) as db:
-        from src.utils.db_handler import SCHEMA_VERSION
+        from src.utils.db_handler import SCHEMA_VERSION, verify_snapshot
         db.execute('BEGIN')
         if db.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-            raise ValueError("Expected a V5.2 database")
+            raise ValueError("Expected a V5.4 database")
         scope = db.execute('SELECT dataset,panel,metric,snapshot FROM snapshots WHERE snapshot=?',
                            (snapshot,)).fetchone()
         if not scope:
             raise ValueError('Unknown or retired snapshot')
+        verify_snapshot(db, snapshot)
         common = dict(zip(KEY[:4], scope))
         scores, paths = defaultdict(list), defaultdict(set)
         for model, acc, path in db.execute(
@@ -1306,7 +1305,7 @@ def export_panel(db_path, snapshot, destination, alpha=0.7, top_n=50):
             _write_csv(str(file), [row + [*scope, evidence[row[0]]] for row in rows],
                        header + [*KEY[:4], 'checkpoint_path'])
         _write_csv(str(root/'sources.csv'), sources, ['kind','relative_path','sha256'])
-        manifest = dict(common, version='5.2', n_pairs=sum(map(len,scores.values())),
+        manifest = dict(common, version='5.4', n_pairs=sum(map(len,scores.values())),
                         n_models=len(scores), eligible=len(times), alpha=alpha, top_n_display=top_n,
                         time_s='sum of recorded epoch durations in seconds',
                         identity='unique training log and matching save/load paths for every scenario; no checkpoint byte verification',

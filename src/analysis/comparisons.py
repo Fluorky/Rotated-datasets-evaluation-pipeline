@@ -127,7 +127,7 @@ def load_family_curve_baseline(family_dir, arch, act, step=None):
             return None
         step = int(x[1])
     _,_,auc,_,_,n = report(file,step)
-    return (None,auc,None) if n else None
+    return (None,auc,None) if math.isfinite(auc) else None
 
 
 def metrics(train, tests, step):
@@ -140,14 +140,16 @@ def upright_baseline(db_path, snapshot, dataset, key):
     from contextlib import closing
     import sqlite3
     from src.analysis.rotation_metrics import rotation_names_for_eval
+    from src.utils.db_handler import SCHEMA_VERSION, verify_snapshot
     uri = Path(db_path).resolve().as_uri()+'?mode=ro'
     with closing(sqlite3.connect(uri,uri=True)) as db:
         db.execute('BEGIN')
-        if db.execute('PRAGMA user_version').fetchone()[0]!=52:
+        if db.execute('PRAGMA user_version').fetchone()[0]!=SCHEMA_VERSION:
             raise ValueError('Legacy/unverified baseline database')
         scope = db.execute('SELECT dataset,panel,metric FROM snapshots WHERE snapshot=?',(snapshot,)).fetchone()
         if scope != (dataset,'publication','micro'):
             raise ValueError('Baseline scope mismatch')
+        verify_snapshot(db, snapshot)
         grouped = {}
         for model,case,value in db.execute('SELECT model,scenario,accuracy FROM quality WHERE snapshot=?',(snapshot,)):
             if identity(model)!=key:

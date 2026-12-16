@@ -450,3 +450,8 @@ If this repository is used in academic work, please cite the related publication
 ## License
 
 This repository is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
+
+
+## V5.4-rc1 historical reproduction
+
+See [REPRODUCIBILITY_V5_4_RC1.md](REPRODUCIBILITY_V5_4_RC1.md) for the new strict panel command and [AUDIT_V5_4_RC1.md](AUDIT_V5_4_RC1.md) for validation and unresolved acceptance items. Use a fresh schema-54 database; existing databases are not migrated in place.

@@ -99,14 +99,14 @@ def test_optuna_panels():
 def test_long_and_wide(tmp_path):
     from src.analysis.angular_csv import report, display
     p=tmp_path/'a.csv'
-    for text in ['model,d0,d180\na,1,1\n','model,delta,accuracy\na,180,1\na,0,1\n']:
+    for text in ['model,aggregation,d0,d180\nMNIST-vgg19-logpolar_rotated-0,model,1,1\n','model,aggregation,delta,accuracy\nMNIST-vgg19-logpolar_rotated-0,model,180,1\nMNIST-vgg19-logpolar_rotated-0,model,0,1\n']:
         p.write_text(text)
         assert np.isnan(display(p,90)[1][1])
         assert report(p,90)[-1]==0
         assert report(p,180)[2]==1
-    p.write_text('model,d0,d90,d180\na,1,,1\nb,,1,\n')
+    p.write_text('model,aggregation,d0,d90,d180\nMNIST-vgg19-logpolar_rotated-0,model,1,,1\nMNIST-vgg19-logpolar_rotated-30,model,,1,\n')
     assert report(p,90)[-1]==0
-    p.write_text('model,d0,d90,d180\na,1,0,1\nb,0,1,0\n')
+    p.write_text('model,aggregation,d0,d90,d180\nMNIST-vgg19-logpolar_rotated-0,model,1,0,1\nMNIST-vgg19-logpolar_rotated-30,model,0,1,0\n')
     assert report(p,90)[3]==0
     for text in ['model,d0,d0\na,1,1','delta,acc\n0,1\n0,1','model,d0\na,1\na,1']:
         p.write_text(text)

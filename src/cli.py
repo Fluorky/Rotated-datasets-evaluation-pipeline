@@ -91,10 +91,11 @@ def ingest_cmd(
     db: Path = typer.Option(..., "--db"),
     metric: str = typer.Option("micro", "--metric"),
     replace: bool = typer.Option(False, "--replace"),
+    expected_panel: Optional[Path] = typer.Option(None, "--expected-panel"),
 ):
     """Validate training and evaluation inputs and store a scoped V5.2 snapshot."""
     typer.echo(ingest_panel(root, db, _normalize_dataset(dataset), panel,
-                            _normalize_metric(metric), replace=replace))
+                            _normalize_metric(metric), replace=replace, expected_panel=expected_panel))
 
 
 @app.command("efficiency")

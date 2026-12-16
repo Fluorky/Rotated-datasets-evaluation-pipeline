@@ -1,55 +1,27 @@
+"""Completion-marker diagnostic; markers alone do not prove epoch integrity."""
 from pathlib import Path
 
 
-def check_training_logs(log_dir: Path, success_mark: str = "Training Done!"):
-    """
-    Checks training log files for the presence of a success marker.
-
-    :param log_dir: Path to the directory containing training log files.
-    :param success_mark: Marker indicating successful completion of training.
-    """
-    incomplete_logs = []
-
-    for log_file in log_dir.glob("*.txt"):
+def _check(folder, paths, marker):
+    folder = Path(folder)
+    paths = sorted(paths)
+    if not paths:
+        raise ValueError(f'No logs discovered in {folder}')
+    failures = []
+    for path in paths:
         try:
-            with open(log_file, "r", encoding="utf-8") as f:
-                content = f.read()
-                if success_mark not in content:
-                    incomplete_logs.append(log_file.name)
-        except Exception as e:
-            print(f"Failed to read {log_file.name}: {e}")
-
-    if incomplete_logs:
-        print("Training log files missing success marker:")
-        for file in incomplete_logs:
-            print(f" - {file}")
-    else:
-        print("All training log files completed successfully.")
+            if marker not in path.read_text(encoding='utf-8-sig'):
+                failures.append(str(path.relative_to(folder)))
+        except (OSError, UnicodeError) as exc:
+            failures.append(f'{path.relative_to(folder)}: {exc}')
+    if failures:
+        raise ValueError(f'{len(failures)}/{len(paths)} logs missing marker or unreadable: {failures}')
+    print(f'{len(paths)} logs contain completion marker (not a completeness proof).')
 
 
-def check_test_logs(test_dir: Path, success_mark: str = "Confusion Matrix saved as:"):
-    """
-    Checks test log files in subdirectories for the presence of a success marker.
+def check_training_logs(log_dir: Path, success_mark: str = 'Training Done!'):
+    _check(log_dir, Path(log_dir).glob('*.txt'), success_mark)
 
-    :param test_dir: Path to the directory containing subfolders with test log files.
-    :param success_mark: Marker indicating successful completion of a test.
-    """
-    incomplete_logs = []
 
-    for subfolder in test_dir.iterdir():
-        if subfolder.is_dir():
-            for txt_file in subfolder.glob("*.txt"):
-                try:
-                    with open(txt_file, "r", encoding="utf-8") as f:
-                        content = f.read()
-                        if success_mark not in content:
-                            incomplete_logs.append(str(txt_file.relative_to(test_dir)))
-                except Exception as e:
-                    print(f"Failed to read {txt_file.name}: {e}")
-
-    if incomplete_logs:
-        print("Test log files missing success marker:")
-        for log in incomplete_logs:
-            print(f" - {log}")
-    else:
-        print("All test log files completed successfully.")
+def check_test_logs(test_dir: Path, success_mark: str = 'Confusion Matrix saved as:'):
+    _check(test_dir, Path(test_dir).rglob('*.txt'), success_mark)

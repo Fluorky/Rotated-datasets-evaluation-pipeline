@@ -77,7 +77,15 @@ def read_curves(path, step, sep=','):
     rows = np.array([[float(data[m].get(d) or 'nan') for d in grid] for m in sorted(data)])
     if ((rows<0)|(rows>1)).any():
         raise ValueError('Expected fractions')
-    individual = all(m and m.lower() != 'family' for m in data)
+    levels = {r.get('aggregation', '').strip() for r in records}
+    if len(levels) != 1 or not levels <= {'', 'model', 'family_mean'}:
+        raise ValueError('Conflicting or unknown curve aggregation')
+    individual = levels == {'model'}
+    if individual and (not all(m and m.lower() != 'family' for m in data)
+                       or any(not all(identity(m)) or not re.search(r'(?:linear|log)polar_', m, re.I) for m in data)):
+        raise ValueError('Model curves require full model identity')
+    if not individual and len(data) != 1:
+        raise ValueError('Declare model aggregation before combining curves')
     return np.asarray(grid), rows, individual
 
 
@@ -96,6 +104,7 @@ def report(path, step=15, sep=','):
     if not individual:
         # A family curve alone cannot recover the distribution of model minima.
         worst = sd = np.nan
+        n = None  # population unknown, not one eligible model
     return x,y,auc,worst,sd,n
 
 

@@ -38,11 +38,15 @@ def accuracy(value):
 
 
 def parse_training_log(path):
+    return parse_training_lines(Path(path).read_text(encoding='utf-8-sig').splitlines())
+
+
+def parse_training_lines(lines):
     rows = {}
     epoch = checkpoint = None
     last_train = -1
     configurations = 0
-    for line in Path(path).read_text(encoding='utf-8-sig').splitlines():
+    for line in lines:
         if line.lstrip().lower().startswith('configuration:'):
             configurations += 1
             if configurations > 1 or rows:
@@ -59,11 +63,13 @@ def parse_training_log(path):
             continue
         if 'model saved at' in line.lower():
             checkpoint = epoch
-        role = 'val_' if re.match(r'(?i)^\s*(?:\[epoch[^]]*\]\s*)?val(?:idation)?\b',line) else ''
+        role = 'val_' if re.match(r'(?i)^\s*(?:\[epoch[^]]*\]\s*)?val(?:idation)?\b',line) else None
         fields = list(FIELD.finditer(line))
         for i, field in enumerate(fields):
             if field[1]:
                 role = 'val_' if field[1].lower().startswith('v') else ''
+            if role is None:
+                raise ValueError(f'Ambiguous metric role at epoch {epoch}: {line}')
             loss = field[2].lower() == 'loss'
             key = role + ('loss' if loss else 'acc')
             row = rows.setdefault(epoch, {'epoch':epoch})

@@ -225,11 +225,14 @@ def show_table(table_name='training_logs', db_path='confusion_results.db'):
 
 
 # V5.2 is a separate database. A snapshot owns every derived record.
-SCHEMA_VERSION = 52
+SCHEMA_VERSION = 54
 _SCHEMA = (
     """CREATE TABLE snapshots(
         snapshot TEXT PRIMARY KEY, dataset TEXT, panel TEXT, metric TEXT,
         UNIQUE(dataset,panel,metric))""",
+    """CREATE TABLE snapshot_integrity(
+        snapshot TEXT PRIMARY KEY REFERENCES snapshots ON DELETE CASCADE,
+        sha256 TEXT NOT NULL)""",
     """CREATE TABLE sources(
         snapshot TEXT REFERENCES snapshots ON DELETE CASCADE,
         kind TEXT, path TEXT, sha256 TEXT, PRIMARY KEY(snapshot,path))""",
@@ -250,6 +253,27 @@ _SCHEMA = (
 )
 
 
+def snapshot_digest(db, snapshot):
+    """Canonical digest of stored rows (not a signature against malicious edits)."""
+    import hashlib
+    import json
+    h = hashlib.sha256()
+    for table in ('snapshots', 'sources', 'runs', 'epochs', 'quality'):
+        h.update(table.encode() + b'\0')
+        rows = db.execute(f'SELECT * FROM {table} WHERE snapshot=?', (snapshot,))
+        for row in sorted(json.dumps(tuple(r), ensure_ascii=False, allow_nan=False,
+                                     separators=(',', ':')) for r in rows):
+            h.update(row.encode('utf8') + b'\n')
+    return h.hexdigest()
+
+
+def verify_snapshot(db, snapshot):
+    expected = db.execute('SELECT sha256 FROM snapshot_integrity WHERE snapshot=?',
+                          (snapshot,)).fetchone()
+    if not expected or snapshot_digest(db, snapshot) != expected[0]:
+        raise ValueError('Derived snapshot integrity failure; rebuild in a fresh database')
+
+
 def store_snapshot(path, scope, snapshot, tables, replace=False):
     """Replace one validated scope. Never migrate an existing legacy database."""
     from contextlib import closing
@@ -262,11 +286,12 @@ def store_snapshot(path, scope, snapshot, tables, replace=False):
                 db.execute(sql)
             db.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         elif version != SCHEMA_VERSION:
-            raise ValueError("Use a new V5.2 database")
+            raise ValueError("Use a new V5.4 database")
         old = db.execute("SELECT snapshot FROM snapshots WHERE dataset=? AND panel=? AND metric=?",
                          scope).fetchone()
         if old:
             if old[0] == snapshot:
+                verify_snapshot(db, snapshot)
                 return snapshot
             if not replace:
                 raise ValueError("Changed snapshot requires explicit replacement")
@@ -278,4 +303,6 @@ def store_snapshot(path, scope, snapshot, tables, replace=False):
                 placeholders = ",".join("?" for _ in range(len(records[0])+1))
                 db.executemany(f"INSERT INTO {name} VALUES ({placeholders})",
                                ((snapshot, *row) for row in records))
+        db.execute('INSERT INTO snapshot_integrity VALUES (?,?)',
+                   (snapshot, snapshot_digest(db, snapshot)))
     return snapshot
