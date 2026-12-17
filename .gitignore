@@ -42,3 +42,11 @@ dataset/*_raw/
 /mutation-results.json
 
 /benchmark_*.json
+
+# Local package builds and clean-install validation
+/build/
+/dist/
+/*.egg-info/
+/.packaging-venv/
+
+/packaging-evidence.json

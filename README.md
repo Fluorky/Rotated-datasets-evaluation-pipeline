@@ -1,5 +1,13 @@
 # Rotated Datasets Evaluation Pipeline
 
+## V6.5 local packaging and portability
+
+Install locally with `python -m pip install -e .` and use `rdep --help`.
+Build a wheel and sdist using `python -m build`; no PyPI publication is
+required or configured. See [local packaging and portability](V6_5_PACKAGING.md)
+for workspace templates, dependency constraints and clean-install validation.
+The package targets Python 3.12 and 3.13.
+
 ## V6.4 performance engineering
 
 See [performance methods and benchmarks](V6_4_PERFORMANCE.md). The publication

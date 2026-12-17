@@ -1,0 +1,55 @@
+name: Local distribution validation
+
+on:
+  push:
+    branches: [develop, master, main, 'fix/**', 'release/**', 'refactor/**']
+  pull_request:
+    branches: [develop, master, main]
+  workflow_dispatch:
+
+jobs:
+  build-install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ['3.12', '3.13']
+    runs-on: ${{ matrix.os }}
+    env:
+      MPLBACKEND: Agg
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Build sdist and wheel from sdist
+        run: |
+          python -m pip install 'build>=1.2,<2'
+          python -m build --outdir dist
+      - name: Create isolated runtime and validate installed package
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+          import venv
+          root = Path.cwd()
+          wheel, = (root/'dist').glob('*.whl')
+          sdist, = (root/'dist').glob('*.tar.gz')
+          runtime = root/'.packaging-venv'
+          venv.EnvBuilder(with_pip=True).create(runtime)
+          python = runtime/('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
+          subprocess.run([str(python), '-m', 'pip', 'install', str(wheel)], check=True)
+          subprocess.run([str(python), '-m', 'pip', 'check'], check=True)
+          subprocess.run([sys.executable, 'tools/check_distribution.py', '--wheel', str(wheel),
+                          '--sdist', str(sdist), '--python', str(python), '--synthetic',
+                          '--out', 'packaging-evidence.json'], check=True)
+      - name: Store validation report (no package publication)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-validation-${{ matrix.os }}-${{ matrix.python }}
+          path: packaging-evidence.json
+          if-no-files-found: warn

@@ -1,3 +1,11 @@
+# V6.5 (local packaging candidate)
+
+- Add bounded runtime dependencies, optional extras, sdist and wheel metadata.
+- Add `rdep` entry point, version and safe workspace initialization.
+- Embed the exact frozen historical panel and scenario templates.
+- Validate distribution inventory and actual installed execution outside checkout.
+- Add separate cross-platform clean-runtime CI; no package publication.
+
 # V6.4 (performance candidate)
 
 - Profile historical verification and synthetic full reproduction.
