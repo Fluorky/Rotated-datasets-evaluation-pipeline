@@ -85,6 +85,6 @@ typing certification are asserted. Those checks require an environment with
 working package installation and a separately scoped configuration. No
 production behavior is changed merely to satisfy a coverage metric. The
 previous historical limitations (checkpoint identity, timer boundaries, semantic
-class mapping) remain. See `AUDIT_V6_3.md` for measured evidence and outstanding
+class mapping) remain. See [AUDIT_V6_3.md](../audits/AUDIT_V6_3.md) for measured evidence and outstanding
 local acceptance. The Linux targeted mutation gate is additional to, not a
 replacement for, ordinary Windows/Linux tests.

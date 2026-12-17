@@ -80,11 +80,13 @@ def check_sdist(sdist, source):
     expected = package_files(source)
     seen = set()
     root_name = None
+    docs = {p.relative_to(source).as_posix(): p.read_bytes()
+            for p in (source / 'docs').rglob('*.md') if p.is_file()}
+    if 'docs/README.md' not in docs:
+        raise ValueError('Missing source documentation index')
     root_files = {'pyproject.toml','MANIFEST.in','LICENSE','README.md','CHANGELOG.md','CITATION.cff',
-                  'main.py','requirements.txt','requirements-historical.txt','requirements-dev.txt','workspace.example.toml','TEST_LAYOUT.md',
-                  '.coveragerc','.coveragerc.full','PKG-INFO','setup.cfg','V5_INTEGRITY.md',
-                  'HISTORICAL_REGRESSION.md','MACRO_VALIDATION.md','METRIC_DEFINITIONS.md','NUMERIC_CHANGES.md',
-                  'RC2_ENGINEERING.md','REPRODUCIBILITY_V5_4_RC1.md','SQLITE_V5_2.md'}
+                  'main.py','requirements.txt','requirements-historical.txt','requirements-dev.txt','workspace.example.toml',
+                  '.coveragerc','.coveragerc.full','PKG-INFO','setup.cfg'}
     with tarfile.open(sdist, 'r:gz') as t:
         for item in t:
             p = safe_name(item.name)
@@ -101,7 +103,10 @@ def check_sdist(sdist, source):
             if name in expected:
                 if t.extractfile(item).read() != expected[name]:
                     raise ValueError(f'Sdist package mismatch: {name}')
-            elif len(rel.parts) == 1 and (name in root_files or (name.startswith(('AUDIT','V6_','V7_')) and name.endswith('.md'))):
+            elif name in docs:
+                if t.extractfile(item).read() != docs[name]:
+                    raise ValueError(f'Sdist documentation mismatch: {name}')
+            elif len(rel.parts) == 1 and name in root_files:
                 pass
             elif rel.parts[0] in ('tests', 'tools') and rel.suffix == '.py':
                 pass
@@ -111,7 +116,7 @@ def check_sdist(sdist, source):
                 pass
             else:
                 raise ValueError(f'Unexpected sdist member: {name}')
-        if not set(expected) <= seen or not {'pyproject.toml','LICENSE','README.md'} <= seen:
+        if not (set(expected) | set(docs) | {'pyproject.toml','LICENSE','README.md'}) <= seen:
             raise ValueError('Incomplete sdist')
     return {'sdist_files':len(seen), 'sdist_sha256':sha(sdist.read_bytes())}
 

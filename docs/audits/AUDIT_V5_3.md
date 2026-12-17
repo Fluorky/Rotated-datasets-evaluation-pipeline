@@ -50,12 +50,12 @@ See coverage_modules.csv and platform JSON for all modules and exact uncovered l
 
 ## Final status and evidence
 
-- P1.3 FIXED. Both baseline parsers produced 76110 unsupported training values each. [Epoch changes](NUMERIC_CHANGES.md).
+- P1.3 FIXED. Both baseline parsers produced 76110 unsupported training values each. [Epoch changes](../methodology/NUMERIC_CHANGES.md).
 - P1.4 FIXED for declared axes. All 32 tables regenerated. The compatibility generate API retains the train-row convention for blank legacy corners. Strict readers and CLI require a marker or explicit confirmation.
 - P1.5 FIXED for scoped inputs. Verified training populations across 16 family/dataset combinations. External CSV population declarations remain a trust boundary.
-- P1.6 FIXED. See [definitions](METRIC_DEFINITIONS.md) and [historical checks](HISTORICAL_REGRESSION.md).
+- P1.6 FIXED. See [definitions](../methodology/METRIC_DEFINITIONS.md) and [historical checks](../methodology/HISTORICAL_REGRESSION.md).
 - P1.8 FIXED for comparison gating. Historical paired inference BLOCKED. The metadata contract cannot independently establish optimizer settings or checkpoint bytes.
-- Macro and per-class numeric validation FIXED. Semantic class mapping BLOCKED. See [producer and replay evidence](MACRO_VALIDATION.md).
+- Macro and per-class numeric validation FIXED. Semantic class mapping BLOCKED. See [producer and replay evidence](../methodology/MACRO_VALIDATION.md).
 - Full coverage target PARTIAL. Scientific validation depends on independent checks and provenance.
 
 ## Suggested commits

@@ -89,3 +89,59 @@ def test_distribution_inventory_and_path_validation():
     for bad in ('../escape', '/absolute', 'C:/drive', 'a\\b'):
         with pytest.raises(ValueError):
             tool['safe_name'](bad)
+
+
+def test_documentation_index_and_relative_links():
+    import re
+    from urllib.parse import unquote, urlsplit
+
+    docs = ROOT / 'docs'
+    index = docs / 'README.md'
+    md = sorted(docs.rglob('*.md'))
+    assert index in md
+    text = index.read_text(encoding='utf8')
+    for path in md:
+        if path != index:
+            assert f'({path.relative_to(docs).as_posix()})' in text
+    for path in [ROOT / 'README.md', ROOT / 'CHANGELOG.md', *md]:
+        for target in re.findall(r'\]\(([^)\s]+)\)', path.read_text(encoding='utf8')):
+            uri = urlsplit(target)
+            if uri.scheme or uri.netloc or not uri.path:
+                continue
+            dest = (path.parent / unquote(uri.path)).resolve()
+            assert dest.is_relative_to(ROOT.resolve()) and dest.exists(), (path, target)
+
+
+@pytest.mark.parametrize('defect', [None, 'missing', 'changed', 'extra', 'old_root'])
+def test_sdist_documentation_inventory(tmp_path, defect):
+    import io
+    import runpy
+    import tarfile
+
+    tool = runpy.run_path(str(ROOT / 'tools/check_distribution.py'))
+    source = tmp_path / 'source'
+    files = {'pyproject.toml': b'project', 'LICENSE': b'license', 'README.md': b'readme',
+             'src/__init__.py': b'', 'docs/README.md': b'index', 'docs/audits/AUDIT.md': b'audit'}
+    for name, data in files.items():
+        path = source / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    if defect == 'missing':
+        del files['docs/audits/AUDIT.md']
+    elif defect == 'changed':
+        files['docs/audits/AUDIT.md'] = b'changed'
+    elif defect == 'extra':
+        files['docs/unexpected.md'] = b'extra'
+    elif defect == 'old_root':
+        files['AUDIT.md'] = b'old root copy'
+    archive = tmp_path / 'dist.tar.gz'
+    with tarfile.open(archive, 'w:gz') as tar:
+        for name, data in files.items():
+            info = tarfile.TarInfo('package/' + name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    if defect is None:
+        assert tool['check_sdist'](archive, source)['sdist_files'] == len(files)
+    else:
+        with pytest.raises(ValueError):
+            tool['check_sdist'](archive, source)

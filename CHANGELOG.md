@@ -48,7 +48,7 @@
 - Extract matrix domain, pure rankings, legacy repository, immutable snapshot reads, ingestion and report adapters.
 - Preserve the matrix analyzer compatibility facade and existing scientific formulas and schema.
 - Exercise new architecture contracts and enable CI on refactor branches.
-- See V6_1_ARCHITECTURE.md and AUDIT_V6_1.md for validation and limitations.
+- See [V6_1_ARCHITECTURE.md](docs/architecture/V6_1_ARCHITECTURE.md) and [AUDIT_V6_1.md](docs/audits/AUDIT_V6_1.md) for validation and limitations.
 
 # V5.4-rc3
 
@@ -62,7 +62,7 @@
 - Address external E1–E7 regression specifications.
 - Bind snapshot integrity to derived rows, code and environment; new SQLite schema 54.
 - Add strict historical inventory, portable artifact verification and staged reproduction command.
-- Protect NPY range resume provenance. See AUDIT_V5_4_RC1.md for pending acceptance and remaining P2 scope.
+- Protect NPY range resume provenance. See [AUDIT_V5_4_RC1.md](docs/audits/AUDIT_V5_4_RC1.md) for pending acceptance and remaining P2 scope.
 
 # Changelog
 
@@ -72,7 +72,7 @@
 
 - Corrected epoch roles and labelled rotation geometry. New accuracy matrix CSVs use fractions.
 - Enforced exact family identity, complete declared grids and model-first aggregation.
-- Restricted paired Optuna differences to verified compatible runs. See [regression evidence](AUDIT_V5_3.md).
+- Restricted paired Optuna differences to verified compatible runs. See [regression evidence](docs/audits/AUDIT_V5_3.md).
 
 All notable changes to the Rotated Datasets Evaluation Pipeline should be documented in this file.
 
@@ -81,7 +81,7 @@ All notable changes to the Rotated Datasets Evaluation Pipeline should be docume
 - Replaced CLI log synchronization with explicit publication or Ryzen panel ingestion into a new versioned SQLite database. Added scoped snapshot replacement, source hashes and checkpoint path evidence.
 - Validated epoch timing, retained unavailable timing as missing and removed premature rounding. Corrected historical efficiency rankings require a clean rebuild.
 - Added exact quality and timing joins, unmatched inventories, checksum-verified plotting and complete eligible exports. Split the old robust_perf field into min_scenario_perf and trimmed_mean_perf.
-- Preserved the historical publication analysis and supplementary Fixed30 protocol. See AUDIT_V5_2.md and SQLITE_V5_2.md for evidence and migration.
+- Preserved the historical publication analysis and supplementary Fixed30 protocol. See [AUDIT_V5_2.md](docs/audits/AUDIT_V5_2.md) and [SQLITE_V5_2.md](docs/architecture/SQLITE_V5_2.md) for evidence and migration.
 
 ## [V5 integrity update]
 
@@ -91,7 +91,7 @@ All notable changes to the Rotated Datasets Evaluation Pipeline should be docume
 - Made scoped evaluation refresh transactional; smaller snapshots require explicit `--clear`. Isolated unscoped legacy micro reads from scoped rows.
 - Replaced misleading train-like/OOD gap with same-scenario/other-scenario gap. Fixed absolute per-class angle grid to `[0,360)`.
 - Staged report directories and integrated publication regeneration with protocol manifests.
-- 166 tests pass; 94.74% coverage in the existing scoped CI configuration. See [V5_INTEGRITY.md](V5_INTEGRITY.md) for compatibility and validation limitations.
+- 166 tests pass; 94.74% coverage in the existing scoped CI configuration. See [V5_INTEGRITY.md](docs/engineering/V5_INTEGRITY.md) for compatibility and validation limitations.
 
 ## [Unreleased]
 

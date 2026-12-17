@@ -2,10 +2,16 @@
 
 ## V7.0 stable local research framework
 
+See the [documentation index](docs/README.md) for audits, methodology, architecture,
+engineering notes and release records. Historical documents retain their original scope.
+
 Install locally from a built wheel or use `python -m pip install -e .` in a
-separate virtual environment with `requirements.txt` constraints. See
-[V7 release notes and acceptance evidence](V7_RELEASE.md) and the
-[validation procedure](V7_RELEASE_CANDIDATE.md). No PyPI publication is required.
+separate virtual environment with `requirements.txt` constraints. Use Python 3.12
+for the validated pinned environment: NumPy 2.0.2 has no Python 3.13 wheel.
+Python 3.13 is a package target with compatible dependencies, not the pinned
+historical environment. See
+[V7 release notes and acceptance evidence](docs/releases/V7_RELEASE.md) and the
+[validation procedure](docs/releases/V7_RELEASE_CANDIDATE.md). No PyPI publication is required.
 Historical dependency pins are retained for provenance, not recommended for
 new installations.
 
@@ -13,20 +19,20 @@ new installations.
 
 Install locally with `python -m pip install -e .` and use `rdep --help`.
 Build a wheel and sdist using `python -m build`; no PyPI publication is
-required or configured. See [local packaging and portability](V6_5_PACKAGING.md)
+required or configured. See [local packaging and portability](docs/engineering/V6_5_PACKAGING.md)
 for workspace templates, dependency constraints and clean-install validation.
 The package targets Python 3.12 and 3.13.
 
 ## V6.4 performance engineering
 
-See [performance methods and benchmarks](V6_4_PERFORMANCE.md). The publication
+See [performance methods and benchmarks](docs/engineering/V6_4_PERFORMANCE.md). The publication
 verifier and pipeline reuse bounded pure parsing results and the canonical
 SQLite digest encoder without weakening verification. Run
 `python tools/benchmark_publication.py --help` for isolated timed trials.
 
 ## V6.3 quality engineering
 
-See [quality contracts and regression tools](V6_3_QUALITY.md). The seeded property
+See [quality contracts and regression tools](docs/engineering/V6_3_QUALITY.md). The seeded property
 tests are part of the ordinary test suite. Run `python tools/quality_mutations.py
 --out mutation-results.json` for the curated mutation gate, and
 `python tools/compare_publications.py --help` for exact read-only publication
@@ -36,19 +42,19 @@ regression. The V6.2 production implementation is unchanged.
 
 The CLI delegates to typed application services. Use `--workspace` or `--config`
 for portable default paths, and `python -m src publication-run` / `publication-verify`
-for the verified publication workflow. See [application architecture](V6_2_APPLICATION.md)
+for the verified publication workflow. See [application architecture](docs/architecture/V6_2_APPLICATION.md)
 and [workspace example](workspace.example.toml). The historical protocol and SQLite schema
-remain unchanged. Source checkout requires Python 3.11+; CI targets Python 3.12.
+remain unchanged. V7 requires Python 3.12 or 3.13; pinned CI targets Python 3.12.
 
 
 ## V6.1 modular analysis architecture
 
-The matrix analyzer now delegates to domain, ranking, repository, ingestion and reporting modules. Existing CLI commands and compatibility imports remain available. See [architecture and acceptance boundaries](V6_1_ARCHITECTURE.md). The scientific protocol and SQLite schema remain unchanged.
+The matrix analyzer now delegates to domain, ranking, repository, ingestion and reporting modules. Existing CLI commands and compatibility imports remain available. See [architecture and acceptance boundaries](docs/architecture/V6_1_ARCHITECTURE.md). The scientific protocol and SQLite schema remain unchanged.
 
 
 ## V5.3 scientific exports
 
-Read [metric definitions](METRIC_DEFINITIONS.md), [historical regression](HISTORICAL_REGRESSION.md), [class validation](MACRO_VALIDATION.md) and [numerical changes](NUMERIC_CHANGES.md). Run Windows Python with -X utf8. New matrices mark the top-left cell train/test. Use --legacy-train-rows for a blank corner only after confirming the orientation. The Python generate compatibility API assumes training rows for legacy callers. For strict input set legacy_train_rows=False. For transform plots prefer a verified report directory. Summary CSV comparisons require matching dataset, metric micro, protocol historical_midpoint, population identifier, unit fraction and aggregation mean_of_model_metrics.
+Read [metric definitions](docs/methodology/METRIC_DEFINITIONS.md), [historical regression](docs/methodology/HISTORICAL_REGRESSION.md), [class validation](docs/methodology/MACRO_VALIDATION.md) and [numerical changes](docs/methodology/NUMERIC_CHANGES.md). Run Windows Python with -X utf8. New matrices mark the top-left cell train/test. Use --legacy-train-rows for a blank corner only after confirming the orientation. The Python generate compatibility API assumes training rows for legacy callers. For strict input set legacy_train_rows=False. For transform plots prefer a verified report directory. Summary CSV comparisons require matching dataset, metric micro, protocol historical_midpoint, population identifier, unit fraction and aggregation mean_of_model_metrics.
 
 Use fresh output directories. Learning curves and new accuracy matrix CSVs use fractions. Training accuracy can be absent. For historical percentage matrices explicitly select percent in the command below. Scenario heatmaps and fixed-angle pair means answer different questions.
 
@@ -56,7 +62,7 @@ Use fresh output directories. Learning curves and new accuracy matrix CSVs use f
 python -m src.scripts.heatmaps_and_plots_generator matrix.csv fresh_output --unit fraction
 ```
 
-Publication curves use the historical broad panel and a 15-degree step. Matched panels are diagnostic and Fixed30 is supplementary. See [V5.3 validation](AUDIT_V5_3.md) for eligibility and metric definitions.
+Publication curves use the historical broad panel and a 15-degree step. Matched panels are diagnostic and Fixed30 is supplementary. See [V5.3 validation](docs/audits/AUDIT_V5_3.md) for eligibility and metric definitions.
 
 Paired Optuna comparisons require a trusted sibling <run>.protocol.json with dataset, arch, transform, metric "micro", protocol "historical_midpoint", step 15, aggregation "scenario_mean", baseline_snapshot and sha256 of the log. Supply the corresponding V5.2 database and snapshot. Only use declarations backed by experiment records. Undocumented historical runs remain legacy/unverified. Family averages are descriptive.
 
@@ -223,7 +229,7 @@ python main.py efficiency --db panel52.db --snapshot "<returned-digest>" --out r
 python -m src.scripts.plot_perf_vs_time_scatter reports52/GTSRB_RGB/micro reports52/GTSRB_RGB/cost.png GTSRB_RGB
 ```
 
-On Windows use the native archive root, for example `D:\MasterThesisLogsAll\MasterThesisLogsAll`. Select `ryzen` separately. The former WSL synchronization options are retired. Read [SQLite migration](SQLITE_V5_2.md) before using `--replace`. Preserve the existing V5 database. The matrix-analyzer CLI now runs quality-only with a separate database. Use the commands above for all efficiency claims.
+On Windows use the native archive root, for example `D:\MasterThesisLogsAll\MasterThesisLogsAll`. Select `ryzen` separately. The former WSL synchronization options are retired. Read [SQLite migration](docs/architecture/SQLITE_V5_2.md) before using `--replace`. Preserve the existing V5 database. The matrix-analyzer CLI now runs quality-only with a separate database. Use the commands above for all efficiency claims.
 
 An eligible configuration needs one unambiguous training artifact, valid consecutive epochs, one positive finite duration per epoch, matching training save and evaluation load paths and consistent output identity for every matrix. Unknown timing leaves quality available. The archive establishes path-level linkage only. A log hash does not verify checkpoint contents.
 
@@ -232,7 +238,7 @@ An eligible configuration needs one unambiguous training artifact, valid consecu
 - Both balanced scores normalize within the eligible cohort. The mixed score combines mean accuracy and avg_perf. The per-time score combines avg_perf and trimmed_mean_perf. Alpha in [0,1] weights the first component. CSVs include all eligible rows and top_n limits display only.
 - Plot loaders validate manifest digests, exact experiment keys and avg_perf with absolute tolerance 1e-12. For plot_delta_log_minus_linear, supply a V5.2 report directory for verified efficiency or a legacy summary for quality only.
 
-See [V5.2 validation](AUDIT_V5_2.md). Historical midpoint remains the primary publication protocol and Fixed30 remains supplementary.
+See [V5.2 validation](docs/audits/AUDIT_V5_2.md). Historical midpoint remains the primary publication protocol and Fixed30 remains supplementary.
 
 ### Check training and test logs
 
@@ -267,7 +273,7 @@ Useful optional flags:
 
 ### V5 integrity and publication regeneration
 
-See [V5_INTEGRITY.md](V5_INTEGRITY.md) for the numerical protocol, snapshot import safety, output compatibility and migration instructions. `--clear` permits intentional replacement by a smaller source snapshot; without it, missing stored pairs cause an error. Invalid/empty input never clears existing evaluation data. Use a fresh database for forensic analyses and fresh output directories for publication exports.
+See [V5_INTEGRITY.md](docs/engineering/V5_INTEGRITY.md) for the numerical protocol, snapshot import safety, output compatibility and migration instructions. `--clear` permits intentional replacement by a smaller source snapshot; without it, missing stored pairs cause an error. Invalid/empty input never clears existing evaluation data. Use a fresh database for forensic analyses and fresh output directories for publication exports.
 
 ```bash
 python -m src.scripts.regenerate_rotation_results \
@@ -500,12 +506,12 @@ This repository is licensed under the MIT License. See the [LICENSE](LICENSE) fi
 
 ## V5.4-rc1 historical reproduction
 
-See [REPRODUCIBILITY_V5_4_RC1.md](REPRODUCIBILITY_V5_4_RC1.md) for the new strict panel command and [AUDIT_V5_4_RC1.md](AUDIT_V5_4_RC1.md) for validation and unresolved acceptance items. Use a fresh schema-54 database; existing databases are not migrated in place.
+See [REPRODUCIBILITY_V5_4_RC1.md](docs/engineering/REPRODUCIBILITY_V5_4_RC1.md) for the new strict panel command and [AUDIT_V5_4_RC1.md](docs/audits/AUDIT_V5_4_RC1.md) for validation and unresolved acceptance items. Use a fresh schema-54 database; existing databases are not migrated in place.
 
 ## V5.4-rc3 integration candidate
 
-See [AUDIT_V5_4_RC3.md](AUDIT_V5_4_RC3.md). The publication `verify` command now checks both managed artifacts and database consistency. Use a new output directory for reproduction; verified reports are not modified by diagnostic summary commands. Legacy comparisons require explicit opt-in.
+See [AUDIT_V5_4_RC3.md](docs/audits/AUDIT_V5_4_RC3.md). The publication `verify` command now checks both managed artifacts and database consistency. Use a new output directory for reproduction; verified reports are not modified by diagnostic summary commands. Legacy comparisons require explicit opt-in.
 
 ### V6.6 quality and security review
 
-See [V6.6 quality and security review](V6_6_QUALITY_SECURITY.md) for portable path checks, safe local WSL transfers, optional external audit commands and explicit limitations. The audit runner reports missing tools and nonzero results rather than silently accepting them. No publication to PyPI is required.
+See [V6.6 quality and security review](docs/engineering/V6_6_QUALITY_SECURITY.md) for portable path checks, safe local WSL transfers, optional external audit commands and explicit limitations. The audit runner reports missing tools and nonzero results rather than silently accepting them. No publication to PyPI is required.

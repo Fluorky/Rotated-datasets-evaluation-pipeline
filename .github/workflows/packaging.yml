@@ -2,7 +2,7 @@ name: Local distribution validation
 
 on:
   push:
-    branches: [develop, master, main, 'fix/**', 'release/**', 'refactor/**']
+    branches: [develop, master, main, 'fix/**', 'release/**', 'refactor/**', 'chore/**']
   pull_request:
     branches: [develop, master, main]
   workflow_dispatch:

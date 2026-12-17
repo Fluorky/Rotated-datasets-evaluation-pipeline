@@ -1,6 +1,6 @@
 # Code Audit — Rotated Datasets Evaluation Pipeline
 
-> Historical audit record. For the V5 integrity update and current validation, see [V5_INTEGRITY.md](V5_INTEGRITY.md).
+> Historical audit record. For the V5 integrity update and current validation, see [V5_INTEGRITY.md](../engineering/V5_INTEGRITY.md).
 
 ## Scope
 

@@ -1,6 +1,6 @@
 # V5.3 historical regression
 
-Use AUDIT_V5_3.md for the dataset breakdown. The raw root was D:/MasterThesisLogsAll/MasterThesisLogsAll. All validation used isolated outputs. No Ryzen panel was implicitly added. No ambiguous quality/timing matches occurred.
+Use [AUDIT_V5_3.md](../audits/AUDIT_V5_3.md) for the dataset breakdown. The raw root was D:/MasterThesisLogsAll/MasterThesisLogsAll. All validation used isolated outputs. No Ryzen panel was implicitly added. No ambiguous quality/timing matches occurred.
 
 | Comparison | Key or population | Result |
 |---|---|---|
