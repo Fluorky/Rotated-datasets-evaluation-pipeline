@@ -1,3 +1,11 @@
+# V6.3 (quality candidate)
+
+- Add seeded mathematical, identity, dataset round-trip and reporting contracts.
+- Add isolated curated scientific mutation runner and CI gate.
+- Add exact read-only publication regression comparison with scoped snapshot mapping.
+- Preserve every production source file and all scientific definitions.
+- Document deferred external quality tools and measured acceptance evidence.
+
 # V6.2 (candidate)
 
 - Extract application use cases and immutable workspace / request contracts.

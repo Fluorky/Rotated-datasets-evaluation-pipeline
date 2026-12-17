@@ -40,6 +40,16 @@ jobs:
           python -m coverage run --branch --rcfile=.coveragerc.full -m pytest -q
           python -m coverage report --rcfile=.coveragerc.full --include="src/*,main.py"
           python -m coverage json --rcfile=.coveragerc.full --include="src/*,main.py" -o full-coverage.json
+      - name: Targeted scientific mutation gate (Linux)
+        if: runner.os == 'Linux'
+        run: python tools/quality_mutations.py --out mutation-results.json --jobs 2
+      - name: Upload mutation evidence
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: scientific-mutations
+          path: mutation-results.json
+          if-no-files-found: warn
       - name: Upload full coverage
         uses: actions/upload-artifact@v4
         with:

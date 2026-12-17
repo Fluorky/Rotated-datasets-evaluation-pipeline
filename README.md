@@ -1,5 +1,13 @@
 # Rotated Datasets Evaluation Pipeline
 
+## V6.3 quality engineering
+
+See [quality contracts and regression tools](V6_3_QUALITY.md). The seeded property
+tests are part of the ordinary test suite. Run `python tools/quality_mutations.py
+--out mutation-results.json` for the curated mutation gate, and
+`python tools/compare_publications.py --help` for exact read-only publication
+regression. The V6.2 production implementation is unchanged.
+
 ## V6.2 application architecture
 
 The CLI delegates to typed application services. Use `--workspace` or `--config`
