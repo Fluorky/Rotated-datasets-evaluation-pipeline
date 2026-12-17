@@ -29,11 +29,11 @@ from .matrix_io import _write_csv
 from .matrix_rankings import extended_stats_per_time, time_aware_rankings, balanced_efficiency
 from .snapshot_repository import read_snapshot
 
-def _export_gap_train_test(db_path: str, dataset: str, export_dir: Optional[str], metric: Optional[str] = None):
+def _export_gap_train_test(db_path: str, dataset: str, export_dir: str | None, metric: str | None = None):
     if not export_dir:
         return
     rows = _fetch_eval_rows_full(db_path, dataset, metric)
-    per_model: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: {"trainlike": [], "ood": []})
+    per_model: dict[str, dict[str, list[float]]] = defaultdict(lambda: {"trainlike": [], "ood": []})
     for m, t, a in rows:
         same = _is_train_like(t, m)
         if same is not None:
@@ -48,7 +48,7 @@ def _export_gap_train_test(db_path: str, dataset: str, export_dir: Optional[str]
     _write_csv(os.path.join(export_dir, "scenario_gap.csv"), out, ["model", "gap", "avg_same_scenario", "avg_other_scenario"])
 
 
-def _print_extended_stats(acc_by_model: Dict[str, List[float]], export_dir: Optional[str] = None, top_n=None):
+def _print_extended_stats(acc_by_model: dict[str, list[float]], export_dir: str | None = None, top_n=None):
     tab = _extended_stats_table(acc_by_model)
     print("\n📈 Extended stats per model (quality):")
     for s in tab[:top_n]:
@@ -66,11 +66,11 @@ def _print_extended_stats(acc_by_model: Dict[str, List[float]], export_dir: Opti
         )
 
 
-def _print_gap_train_test(db_path: str, dataset: str, metric: Optional[str] = None):
+def _print_gap_train_test(db_path: str, dataset: str, metric: str | None = None):
     rows = _fetch_eval_rows_full(db_path, dataset, metric)
     if not rows:
         return
-    per_model: Dict[str, Dict[str, List[float]]] = defaultdict(lambda: {"trainlike": [], "ood": []})
+    per_model: dict[str, dict[str, list[float]]] = defaultdict(lambda: {"trainlike": [], "ood": []})
     for m, t, a in rows:
         same = _is_train_like(t, m)
         if same is not None:
@@ -85,9 +85,9 @@ def _print_gap_train_test(db_path: str, dataset: str, metric: Optional[str] = No
 
 
 def _print_extended_stats_per_time(
-        acc_by_model: Dict[str, List[float]],
-        train_times: Dict[str, float],
-        export_dir: Optional[str] = None,
+        acc_by_model: dict[str, list[float]],
+        train_times: dict[str, float],
+        export_dir: str | None = None,
         top_n=None,
 ) -> None:
     rows = extended_stats_per_time(acc_by_model, train_times)
@@ -110,11 +110,11 @@ def _print_extended_stats_per_time(
 
 
 def _print_time_aware_stats(
-        acc_by_model: Dict[str, List[float]],
-        train_times: Dict[str, float],
+        acc_by_model: dict[str, list[float]],
+        train_times: dict[str, float],
         alpha: float = 0.70,
-        top_n: Optional[int] = None,
-        export_dir: Optional[str] = None,
+        top_n: int | None = None,
+        export_dir: str | None = None,
 ) -> None:
     _validate_ranking(alpha, top_n)
     top_avgperf, top_balanced = time_aware_rankings(acc_by_model, train_times, alpha)
@@ -142,11 +142,11 @@ def _print_time_aware_stats(
 
 
 def _print_balanced_ranking_per_time(
-        acc_by_model: Dict[str, List[float]],
-        train_times: Dict[str, float],
+        acc_by_model: dict[str, list[float]],
+        train_times: dict[str, float],
         alpha: float = 0.70,
         top_n: int = 20,
-        export_dir: Optional[str] = None,
+        export_dir: str | None = None,
 ) -> None:
     """
     Balanced ranking based ONLY on per-time metrics:
@@ -183,10 +183,10 @@ def _print_balanced_ranking_per_time(
 
 
 def _acc_vs_delta_and_auc(db_path: str, dataset: str, theta_step: int = 15,
-                          out_dir: Optional[str] = None, metric: Optional[str] = None):
+                          out_dir: str | None = None, metric: str | None = None):
     xgrid = angle_grid(theta_step)
     rows = _fetch_eval_rows_full(db_path, dataset, metric)
-    by_model: Dict[str, Dict[int, List[float]]] = defaultdict(lambda: defaultdict(list))
+    by_model: dict[str, dict[int, list[float]]] = defaultdict(lambda: defaultdict(list))
     for m, t, a in rows:
         by_model[m]  # include models with no parseable angles in coverage
         train_name, test_name = _rotation_names_for_eval(m, t)
@@ -258,9 +258,9 @@ def query_best_models(
         alpha: float = 0.70,
         top_n: int = 500,
         theta_step: int = 15,
-        metric: Optional[str] = None,
+        metric: str | None = None,
         legacy_timing: bool = False,
-        *, exports_dir: Optional[Path] = None,
+        *, exports_dir: Path | None = None,
 ) -> None:
     """
     Per-dataset report:
@@ -285,7 +285,7 @@ def query_best_models(
     with _staged_export(destination) as export_root:
 
         # group
-        acc_by_model: Dict[str, List[float]] = defaultdict(list)
+        acc_by_model: dict[str, list[float]] = defaultdict(list)
         for m, a in rows:
             acc_by_model[m].append(a)
 

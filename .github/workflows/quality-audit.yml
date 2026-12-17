@@ -17,8 +17,9 @@ jobs:
       - name: Install research runtime and quality tools separately
         run: |
           python -m venv .packaging-venv
-          .packaging-venv/bin/python -m pip install .
-          python -m pip install '.[quality,test]'
+          .packaging-venv/bin/python -m pip install "pip==26.3.1"
+          .packaging-venv/bin/python -m pip install -c requirements.txt .
+          python -m pip install -c requirements.txt '.[quality,test]'
       - name: Audit (report failures without automatic fixes)
         run: python tools/audit_quality.py --runtime-python .packaging-venv/bin/python --out quality-evidence-ci
       - name: Save quality evidence

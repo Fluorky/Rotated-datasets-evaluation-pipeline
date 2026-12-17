@@ -1,6 +1,6 @@
-from contextlib import contextmanager
 import csv
 import sqlite3
+from contextlib import contextmanager
 
 import numpy as np
 import pytest

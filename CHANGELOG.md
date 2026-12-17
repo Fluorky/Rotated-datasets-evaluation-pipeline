@@ -1,3 +1,10 @@
+# V7.0 RC1 (combined cleanup and validation candidate)
+
+- Organize validation helpers and apply selected safe lint recommendations.
+- Separate historical dependency pins from the updated candidate profile.
+- Add one-command isolated release validation and explicit audit scope.
+- Preserve the historical scientific protocol and SQLite schema.
+
 # V6.5 (local packaging candidate)
 
 - Add bounded runtime dependencies, optional extras, sdist and wheel metadata.

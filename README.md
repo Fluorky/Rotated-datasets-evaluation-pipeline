@@ -1,5 +1,11 @@
 # Rotated Datasets Evaluation Pipeline
 
+## V7.0 local research release candidate
+
+See [V7 release validation](V7_RELEASE_CANDIDATE.md) for a single local validation
+run, isolated dependency upgrades, release gates and scientific limitations.
+No publication to PyPI is required.
+
 ## V6.5 local packaging and portability
 
 Install locally with `python -m pip install -e .` and use `rdep --help`.

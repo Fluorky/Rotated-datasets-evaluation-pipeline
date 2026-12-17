@@ -24,7 +24,7 @@ import matplotlib.pyplot as plt
 
 
 # Distinct groups we want to output
-MODEL_KEYS: List[str] = [
+MODEL_KEYS: list[str] = [
     "cyresnet56_logpolar",
     "cyresnet56_linearpolar",
     "cyvgg19_logpolar",
@@ -41,7 +41,7 @@ from src.analysis.comparisons import identity, dataset_of
 from src.analysis.rotation_metrics import rotation_names_for_eval, canonical_scenario, split_train_test_case
 
 
-def resolve_log_path(logs_base: Path, dataset_name: str) -> Optional[Path]:
+def resolve_log_path(logs_base: Path, dataset_name: str) -> Path | None:
     """
     Given a logs base (e.g., E:\\MasterThesisLogsAll or E:\\...\\json_GTSRB),
     try to locate the '.../test' directory for the dataset.
@@ -108,7 +108,7 @@ def process_dataset(dataset_name: str, logs_base: Path, output_base: Path):
         print(f"   - {Path(logs_base) / dataset_name / 'test'}")
         return
 
-    results: Dict[str, Dict[str, Dict[str, float]]] = {key: defaultdict(dict) for key in MODEL_KEYS}
+    results: dict[str, dict[str, dict[str, float]]] = {key: defaultdict(dict) for key in MODEL_KEYS}
 
     patterns = ("**/*.txt", "**/*.log", "**/*.out")
     log_files = []
@@ -120,7 +120,7 @@ def process_dataset(dataset_name: str, logs_base: Path, output_base: Path):
 
     evidence = defaultdict(list)
     row_models = {}
-    all_values: List[float] = []
+    all_values: list[float] = []
 
     for log_file in sorted(log_files):
         if not log_file.is_file():

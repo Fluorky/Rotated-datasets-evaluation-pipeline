@@ -45,9 +45,9 @@ class BalancedEfficiency(EfficiencyBase):
     score: float
 
 
-def extended_stats_per_time(acc_by_model: Dict[str, List[float]],
-                            train_times: Dict[str, float]) -> List[PerTimeStats]:
-    rows: List[PerTimeStats] = []
+def extended_stats_per_time(acc_by_model: dict[str, list[float]],
+                            train_times: dict[str, float]) -> list[PerTimeStats]:
+    rows: list[PerTimeStats] = []
     for model, accs in acc_by_model.items():
         t = train_times.get(model)
         if not t or not math.isfinite(t) or t <= 0:
@@ -70,7 +70,7 @@ def extended_stats_per_time(acc_by_model: Dict[str, List[float]],
     return rows
 
 
-def time_aware_rankings(acc_by_model: Dict[str, List[float]], train_times: Dict[str, float],
+def time_aware_rankings(acc_by_model: dict[str, list[float]], train_times: dict[str, float],
                         alpha: float = 0.70) -> tuple[list[AveragePerformance], list[BalancedQuality]]:
     _validate_ranking(alpha, None)
     eligible = {m: v for m, v in acc_by_model.items()
@@ -82,7 +82,7 @@ def time_aware_rankings(acc_by_model: Dict[str, List[float]], train_times: Dict[
 
     norm_avg = _norm_minmax_dict(avg_map)
     norm_avg_perf = _norm_minmax_dict(avg_perf) if avg_perf else {}
-    score: Dict[str, float] = {}
+    score: dict[str, float] = {}
     for model in avg_map.keys():
         s1 = norm_avg[model]
         s2 = norm_avg_perf[model]
@@ -103,10 +103,10 @@ def time_aware_rankings(acc_by_model: Dict[str, List[float]], train_times: Dict[
     return avg_rows, balanced_rows
 
 
-def balanced_efficiency(acc_by_model: Dict[str, List[float]], train_times: Dict[str, float],
-                        alpha: float = 0.70) -> List[BalancedEfficiency]:
+def balanced_efficiency(acc_by_model: dict[str, list[float]], train_times: dict[str, float],
+                        alpha: float = 0.70) -> list[BalancedEfficiency]:
     _validate_ranking(alpha, None)
-    rows: List[EfficiencyBase] = []
+    rows: list[EfficiencyBase] = []
     for model, accs in acc_by_model.items():
         t = train_times.get(model)
         if not t or not math.isfinite(t) or t <= 0:
@@ -128,7 +128,7 @@ def balanced_efficiency(acc_by_model: Dict[str, List[float]], train_times: Dict[
     span_avg = max(max_avg - min_avg, 1e-12)
     span_rob = max(max_rob - min_rob, 1e-12)
 
-    results: List[BalancedEfficiency] = []
+    results: list[BalancedEfficiency] = []
     for r in rows:
         norm_avg = (r["avg_perf"] - min_avg) / span_avg
         norm_rob = (r["trimmed_mean_perf"] - min_rob) / span_rob

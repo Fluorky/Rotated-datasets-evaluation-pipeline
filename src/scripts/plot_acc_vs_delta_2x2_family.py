@@ -76,7 +76,7 @@ def plot_dataset_panel(
     axes = axes.ravel()
 
     # collect paths
-    paths: Dict[Tuple[str, str], Optional[str]] = {}
+    paths: dict[tuple[str, str], str | None] = {}
     for fam in FAMILIES:
         for act in ("linear", "log"):
             paths[(fam, act)] = find_family_csv(curves_dir, fam, act)

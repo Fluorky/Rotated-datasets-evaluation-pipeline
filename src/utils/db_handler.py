@@ -218,7 +218,7 @@ def show_table(table_name='training_logs', db_path='confusion_results.db'):
         pd.set_option('display.max_colwidth', None)
 
         conn = sqlite3.connect(db_path)
-        df = pd.read_sql(f"SELECT * FROM {_quote_table_name(table_name)}", conn)
+        df = pd.read_sql(f"SELECT * FROM {_quote_table_name(table_name)}", conn)  # nosec B608: quoted identifier
 
         print(f"\n📋 Showing table: {table_name}")
         print(df)
@@ -269,7 +269,7 @@ def snapshot_digest(db, snapshot):
                               separators=(',', ':')).encode
     for table in ('snapshots', 'sources', 'runs', 'epochs', 'quality'):
         h.update(table.encode() + b'\0')
-        rows = db.execute(f'SELECT * FROM {table} WHERE snapshot=?', (snapshot,))
+        rows = db.execute(f'SELECT * FROM {table} WHERE snapshot=?', (snapshot,))  # nosec B608: literal table allowlist
         for row in sorted(encode(tuple(r)) for r in rows):
             h.update(row.encode('utf8') + b'\n')
     return h.hexdigest()
@@ -309,7 +309,7 @@ def store_snapshot(path, scope, snapshot, tables, replace=False):
             records = tables[name]
             if records:
                 placeholders = ",".join("?" for _ in range(len(records[0])+1))
-                db.executemany(f"INSERT INTO {name} VALUES ({placeholders})",
+                db.executemany(f"INSERT INTO {name} VALUES ({placeholders})",  # nosec B608: literal names, bound values
                                ((snapshot, *row) for row in records))
         db.execute('INSERT INTO snapshot_integrity VALUES (?,?)',
                    (snapshot, snapshot_digest(db, snapshot)))

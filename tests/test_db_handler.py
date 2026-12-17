@@ -1,5 +1,5 @@
-from contextlib import contextmanager
 import sqlite3
+from contextlib import contextmanager
 
 from src.utils import db_handler
 

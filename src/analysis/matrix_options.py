@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import Optional
 import os
 
-def _normalize_metric(metric: Optional[str] = None) -> str:
+def _normalize_metric(metric: str | None = None) -> str:
     """
     Normalize the metric used for storing and querying evaluation rows.
 
@@ -16,7 +16,7 @@ def _normalize_metric(metric: Optional[str] = None) -> str:
     return value
 
 
-def _export_root(dataset: str, metric: Optional[str]) -> str:
+def _export_root(dataset: str, metric: str | None) -> str:
     """
     Build and create an absolute export directory:
       <cwd>/results/exports/<dataset>/<metric>/

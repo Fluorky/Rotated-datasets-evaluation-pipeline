@@ -185,14 +185,7 @@ def reproduce(root, out, expected_panel=DEFAULT_EXPECTED, *, datasets=DATASETS):
     return out
 
 
-def verify_publication(root):
-    """Check root hashes, declared inventory, database and nested report scopes.
-
-    These checks establish internal consistency, not a trusted signature or
-    re-verification of source checkpoint bytes. Open SQLite read-only.
-    """
-    root = Path(root)
-    record = verify_manifest(root)
+def _publication_scope(root, record):
     scope = record['scope']
     datasets = scope.get('datasets')
     if (not isinstance(datasets, list) or not datasets or
@@ -206,71 +199,103 @@ def verify_publication(root):
     panel = root/'expected_panel.json'
     if file_sha256(panel) != record.get('expected_panel_sha256'):
         raise ValueError('Expected panel digest mismatch')
+    return snapshots, panel
+
+
+def _verify_database_scope(db, snapshots):
+    if db.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
+        raise ValueError('Unexpected publication database schema')
+    if db.execute('PRAGMA integrity_check').fetchall() != [('ok',)] or db.execute('PRAGMA foreign_key_check').fetchone():
+        raise ValueError('Publication database integrity failure')
+    expected_scopes = {(s,d,'publication','micro') for d,s in snapshots.items()}
+    if set(db.execute('SELECT snapshot,dataset,panel,metric FROM snapshots')) != expected_scopes:
+        raise ValueError('Publication database scope mismatch')
+
+
+def _verify_pair_export(folder, values):
+    # Bind the actual pair export to the committed quality rows.
+    seen = set()
+    with (folder/'raw_pairs.csv').open(encoding='utf8',newline='') as stream:
+        for row in csv.DictReader(stream):
+            key = row['model'],row['test_case_raw']
+            if key in seen or key not in values or float(row['accuracy']) != values[key]:
+                raise ValueError('Pair export disagrees with database')
+            seen.add(key)
+    if seen != set(values):
+        raise ValueError('Incomplete pair export')
+
+
+def _verify_rankings(db, folder, dataset, snapshot, timing):
+    # Nested source inventory and every ranking identity must refer to the same snapshot.
+    from src.analysis.efficiency import read_report
+    matches = read_report(folder/'timing',dataset,'micro')
+    from math import isclose
+    from statistics import mean
+    scores,paths=defaultdict(list),defaultdict(set)
+    for model,acc,path in db.execute('SELECT model,accuracy,checkpoint_path FROM quality WHERE snapshot=?',(snapshot,)):
+        scores[model].append(acc); paths[model].add(path)
+    quality_paths={m:next(iter(ps)) if len(ps)==1 else None for m,ps in paths.items()}
+    with (folder/'timing/ranking_quality.csv').open(encoding='utf8',newline='') as stream:
+        quality=list(csv.DictReader(stream))
+    if (len(quality)!=len(scores) or {r['model'] for r in quality}!=set(scores) or
+            any(not isclose(float(r['avg']),mean(scores[r['model']]),rel_tol=0,abs_tol=1e-12) or
+                (r['checkpoint_path'] or None)!=quality_paths[r['model']] for r in quality)):
+        raise ValueError('Quality ranking disagrees with database')
+    eligible={m:float(seconds) for m,path,seconds,error in db.execute(
+        'SELECT model,checkpoint_path,seconds,error FROM runs WHERE snapshot=?',(snapshot,))
+        if seconds is not None and not error and path and quality_paths.get(m)==path}
+    if (len(matches)!=timing.get('eligible') or len(matches)!=len(eligible) or
+            {r['model'] for r in matches}!=set(eligible) or
+            any(not isclose(r['time_s'],eligible[r['model']],rel_tol=0,abs_tol=1e-12) or
+                not isclose(float(r['min_scenario_perf']),min(scores[r['model']])/eligible[r['model']],rel_tol=0,abs_tol=1e-12)
+                for r in matches)):
+        raise ValueError('Timing ranking disagrees with database')
+
+
+def _verify_source_inventory(db, folder, snapshot):
+    with (folder/'timing/sources.csv').open(encoding='utf8',newline='') as stream:
+        rows = [(r['kind'],r['relative_path'],r['sha256']) for r in csv.DictReader(stream)]
+    actual = set(db.execute('SELECT kind,path,sha256 FROM sources WHERE snapshot=?',(snapshot,)))
+    if len(rows) != len(actual) or set(rows) != actual:
+        raise ValueError('Source inventory mismatch')
+
+
+def _verify_dataset_report(root, db, panel, dataset, snapshot):
+    verify_snapshot(db,snapshot)
+    pairs, _ = load_expected(panel,dataset,'publication')
+    values = {(m,c):a for m,c,a in db.execute('SELECT model,scenario,accuracy FROM quality WHERE snapshot=?',(snapshot,))}
+    require_complete((pair_key(dataset,m,c) for m,c in values),pairs)
+    folder = root/dataset
+    timing = json.loads((folder/'timing/MANIFEST.json').read_text(encoding='utf8'))
+    angular = json.loads((folder/'angular/MANIFEST.json').read_text(encoding='utf8'))
+    if any(timing.get(k) != v for k,v in dict(dataset=dataset,panel='publication',metric='micro',snapshot=snapshot).items()):
+        raise ValueError('Timing report scope mismatch')
+    if (angular.get('dataset') != dataset or angular.get('metric') != 'micro' or
+            angular.get('protocols') != ['historical_midpoint','matched_midpoint','fixed30'] or
+            angular.get('imputation') is not False):
+        raise ValueError('Angular report scope mismatch')
+    models = len({m for m,c in values})
+    if any(m.get('n_pairs') != len(values) or m.get('n_models') != models for m in (timing,angular)):
+        raise ValueError('Report population mismatch')
+    _verify_pair_export(folder, values)
+    _verify_rankings(db, folder, dataset, snapshot, timing)
+    _verify_source_inventory(db, folder, snapshot)
+
+
+def verify_publication(root):
+    """Check root hashes, declared inventory, database and nested report scopes.
+
+    These checks establish internal consistency, not a trusted signature or
+    re-verification of source checkpoint bytes. Open SQLite read-only.
+    """
+    root = Path(root)
+    record = verify_manifest(root)
+    snapshots, panel = _publication_scope(root, record)
     with closing(sqlite3.connect((root/'panel.sqlite').resolve().as_uri()+'?mode=ro', uri=True)) as db:
         db.execute('BEGIN')
-        if db.execute('PRAGMA user_version').fetchone()[0] != SCHEMA_VERSION:
-            raise ValueError('Unexpected publication database schema')
-        if db.execute('PRAGMA integrity_check').fetchall() != [('ok',)] or db.execute('PRAGMA foreign_key_check').fetchone():
-            raise ValueError('Publication database integrity failure')
-        expected_scopes = {(s,d,'publication','micro') for d,s in snapshots.items()}
-        if set(db.execute('SELECT snapshot,dataset,panel,metric FROM snapshots')) != expected_scopes:
-            raise ValueError('Publication database scope mismatch')
+        _verify_database_scope(db, snapshots)
         for dataset, snapshot in snapshots.items():
-            verify_snapshot(db,snapshot)
-            pairs, _ = load_expected(panel,dataset,'publication')
-            values = {(m,c):a for m,c,a in db.execute('SELECT model,scenario,accuracy FROM quality WHERE snapshot=?',(snapshot,))}
-            require_complete((pair_key(dataset,m,c) for m,c in values),pairs)
-            folder = root/dataset
-            timing = json.loads((folder/'timing/MANIFEST.json').read_text(encoding='utf8'))
-            angular = json.loads((folder/'angular/MANIFEST.json').read_text(encoding='utf8'))
-            if any(timing.get(k) != v for k,v in dict(dataset=dataset,panel='publication',metric='micro',snapshot=snapshot).items()):
-                raise ValueError('Timing report scope mismatch')
-            if (angular.get('dataset') != dataset or angular.get('metric') != 'micro' or
-                    angular.get('protocols') != ['historical_midpoint','matched_midpoint','fixed30'] or
-                    angular.get('imputation') is not False):
-                raise ValueError('Angular report scope mismatch')
-            models = len({m for m,c in values})
-            if any(m.get('n_pairs') != len(values) or m.get('n_models') != models for m in (timing,angular)):
-                raise ValueError('Report population mismatch')
-            # Bind the actual pair export to the committed quality rows.
-            seen = set()
-            with (folder/'raw_pairs.csv').open(encoding='utf8',newline='') as stream:
-                for row in csv.DictReader(stream):
-                    key = row['model'],row['test_case_raw']
-                    if key in seen or key not in values or float(row['accuracy']) != values[key]:
-                        raise ValueError('Pair export disagrees with database')
-                    seen.add(key)
-            if seen != set(values):
-                raise ValueError('Incomplete pair export')
-            # Nested source inventory and every ranking identity must refer to the same snapshot.
-            from src.analysis.efficiency import read_report
-            matches = read_report(folder/'timing',dataset,'micro')
-            from math import isclose
-            from statistics import mean
-            scores,paths=defaultdict(list),defaultdict(set)
-            for model,acc,path in db.execute('SELECT model,accuracy,checkpoint_path FROM quality WHERE snapshot=?',(snapshot,)):
-                scores[model].append(acc); paths[model].add(path)
-            quality_paths={m:next(iter(ps)) if len(ps)==1 else None for m,ps in paths.items()}
-            with (folder/'timing/ranking_quality.csv').open(encoding='utf8',newline='') as stream:
-                quality=list(csv.DictReader(stream))
-            if (len(quality)!=len(scores) or {r['model'] for r in quality}!=set(scores) or
-                    any(not isclose(float(r['avg']),mean(scores[r['model']]),rel_tol=0,abs_tol=1e-12) or
-                        (r['checkpoint_path'] or None)!=quality_paths[r['model']] for r in quality)):
-                raise ValueError('Quality ranking disagrees with database')
-            eligible={m:float(seconds) for m,path,seconds,error in db.execute(
-                'SELECT model,checkpoint_path,seconds,error FROM runs WHERE snapshot=?',(snapshot,))
-                if seconds is not None and not error and path and quality_paths.get(m)==path}
-            if (len(matches)!=timing.get('eligible') or len(matches)!=len(eligible) or
-                    {r['model'] for r in matches}!=set(eligible) or
-                    any(not isclose(r['time_s'],eligible[r['model']],rel_tol=0,abs_tol=1e-12) or
-                        not isclose(float(r['min_scenario_perf']),min(scores[r['model']])/eligible[r['model']],rel_tol=0,abs_tol=1e-12)
-                        for r in matches)):
-                raise ValueError('Timing ranking disagrees with database')
-            with (folder/'timing/sources.csv').open(encoding='utf8',newline='') as stream:
-                rows = [(r['kind'],r['relative_path'],r['sha256']) for r in csv.DictReader(stream)]
-            actual = set(db.execute('SELECT kind,path,sha256 FROM sources WHERE snapshot=?',(snapshot,)))
-            if len(rows) != len(actual) or set(rows) != actual:
-                raise ValueError('Source inventory mismatch')
+            _verify_dataset_report(root, db, panel, dataset, snapshot)
     return record
 
 

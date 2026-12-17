@@ -22,16 +22,7 @@ def aggregate(values, step):
     return np.array([mean(col) for col in eligible.T]), tuple(mean(col) for col in zip(*scores)), len(eligible)
 
 
-def read_curves(path, step, sep=','):
-    """Reindex declared bins, including absent long rows. None permits raw viewing only."""
-    with Path(path).open(encoding='utf-8-sig', newline='') as stream:
-        reader = csv.DictReader(stream, delimiter=sep)
-        names = reader.fieldnames or []
-        if len(set(names)) != len(names):
-            raise ValueError('Duplicate column')
-        records = list(reader)
-    if not records or any(None in r or None in r.values() for r in records):
-        raise ValueError('Empty or ragged curves')
+def _validate_curve_identity(path, records):
     from src.analysis.comparisons import identity, family_key
     groups = set()
     for row in records:
@@ -46,6 +37,9 @@ def read_curves(path, step, sep=','):
         label = Path(path).stem.split('family_acc_vs_delta_',1)[1]
         if family_key({'family':label}) not in groups:
             raise ValueError('Curve identity disagrees with filename')
+
+
+def _parse_curve_records(names, records):
     degrees = [k for k in names if k.lower() in ('delta','delta_deg','theta','theta_deg')]
     cols = [(int(k.lower().removeprefix('d')),k) for k in names if re.fullmatch(r'[dD]?\d+',k)]
     data = {}
@@ -70,6 +64,10 @@ def read_curves(path, step, sep=','):
             data[key] = {d:row[k] for d,k in cols}
     if len(data)>1 and '' in data:
         raise ValueError('Missing model identity')
+    return data
+
+
+def _curve_grid(data, step):
     observed = set().union(*(set(r) for r in data.values()))
     grid = sorted(observed) if step is None else angle_grid(step)
     if observed-set(grid) or any(not 0<=d<=180 for d in observed):
@@ -77,6 +75,11 @@ def read_curves(path, step, sep=','):
     rows = np.array([[float(data[m].get(d) or 'nan') for d in grid] for m in sorted(data)])
     if ((rows<0)|(rows>1)).any():
         raise ValueError('Expected fractions')
+    return grid, rows
+
+
+def _model_aggregation(records, data):
+    from src.analysis.comparisons import identity
     levels = {r.get('aggregation', '').strip() for r in records}
     if len(levels) != 1 or not levels <= {'', 'model', 'family_mean'}:
         raise ValueError('Conflicting or unknown curve aggregation')
@@ -86,6 +89,23 @@ def read_curves(path, step, sep=','):
         raise ValueError('Model curves require full model identity')
     if not individual and len(data) != 1:
         raise ValueError('Declare model aggregation before combining curves')
+    return individual
+
+
+def read_curves(path, step, sep=','):
+    """Reindex declared bins, including absent long rows. None permits raw viewing only."""
+    with Path(path).open(encoding='utf-8-sig', newline='') as stream:
+        reader = csv.DictReader(stream, delimiter=sep)
+        names = reader.fieldnames or []
+        if len(set(names)) != len(names):
+            raise ValueError('Duplicate column')
+        records = list(reader)
+    if not records or any(None in r or None in r.values() for r in records):
+        raise ValueError('Empty or ragged curves')
+    _validate_curve_identity(path, records)
+    data = _parse_curve_records(names, records)
+    grid, rows = _curve_grid(data, step)
+    individual = _model_aggregation(records, data)
     return np.asarray(grid), rows, individual
 
 

@@ -31,7 +31,7 @@ VAL_ACC_COLOR    = "#d62728"  # red
 CKPT_LINE_COLOR  = "#555555"  # grey
 
 # ---------- Grouping tokens (optional) ----------
-MODEL_KEYS: List[str] = [
+MODEL_KEYS: list[str] = [
     "cyresnet56_logpolar", "cyresnet56_linearpolar",
     "cyvgg19_logpolar",    "cyvgg19_linearpolar",
     "resnet56_logpolar",   "resnet56_linearpolar",
@@ -41,7 +41,7 @@ from src.analysis.epoch_metrics import parse_training_log
 from src.analysis.comparisons import identity, dataset_of
 
 
-def resolve_train_path(logs_base: Path, dataset_name: str) -> Optional[Path]:
+def resolve_train_path(logs_base: Path, dataset_name: str) -> Path | None:
     """Find '<...>/train' under various common layouts."""
     for p in [
         logs_base / "train",
@@ -62,7 +62,7 @@ def shorten_label(label: str) -> str:
     return re.sub(r'^.+?-[^-]+-[^_]+_', '', label)
 
 
-def _plot_combined(df: pd.DataFrame, title: str, out_path: Path, ckpt_epoch: Optional[int] = None):
+def _plot_combined(df: pd.DataFrame, title: str, out_path: Path, ckpt_epoch: int | None = None):
     """
     One figure per run:
       - Left Y: train_loss (green) + val_loss (blue)
@@ -151,7 +151,7 @@ def generate_learning_curves(dataset_name: str, logs_base: Path, output_base: Pa
         return
 
     patterns = ("**/*train*.txt", "**/*.txt", "**/*.log", "**/*.out")
-    files: List[Path] = []
+    files: list[Path] = []
     for pat in patterns:
         files.extend(train_path.glob(pat))
 
@@ -159,7 +159,7 @@ def generate_learning_curves(dataset_name: str, logs_base: Path, output_base: Pa
         print(f"⚠️ No training log files found under: {train_path}")
         return
 
-    groups: Dict[str, List[Tuple[str, Path]]] = defaultdict(list)
+    groups: dict[str, list[tuple[str, Path]]] = defaultdict(list)
 
     for f in sorted({p for p in files if p.is_file()}):
         stem = f.stem

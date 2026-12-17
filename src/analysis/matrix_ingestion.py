@@ -18,7 +18,7 @@ from .matrix_repository import replace_evaluations
 def collect_and_store_results(
         cm_root: str,
         db_path: str,
-        dataset: Optional[str] = None,
+        dataset: str | None = None,
         metric: str = "micro",
         clear_dataset: bool = False,
         legacy_timing: bool = True,
@@ -50,8 +50,8 @@ def collect_and_store_results(
 
     use_macro = metric == "macro"
 
-    raw: List[Tuple[str, str, float]] = []
-    skipped_models: List[str] = []
+    raw: list[tuple[str, str, float]] = []
+    skipped_models: list[str] = []
     shapes = set()
     seen_pairs = set()
 

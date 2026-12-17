@@ -75,36 +75,36 @@ from .matrix_class_report import (
 )
 from .matrix_repository import ANALYSIS_TRAINING_RUNS_TABLE
 
-_CURRENT_METRIC: Optional[str] = None
+_CURRENT_METRIC: str | None = None
 
 
-def _normalize_metric(metric: Optional[str]=None) -> str:
+def _normalize_metric(metric: str | None=None) -> str:
     """Normalize the metric, honoring the legacy facade hint."""
     return _impl_normalize_metric(metric or _CURRENT_METRIC)
 
-def _export_root(dataset: str, metric: Optional[str]) -> str:
+def _export_root(dataset: str, metric: str | None) -> str:
     return _impl_export_root(dataset, metric or _CURRENT_METRIC)
 
-def collect_and_store_results(cm_root: str, db_path: str, dataset: Optional[str]=None, metric: str='micro', clear_dataset: bool=False, legacy_timing: bool=True) -> None:
+def collect_and_store_results(cm_root: str, db_path: str, dataset: str | None=None, metric: str='micro', clear_dataset: bool=False, legacy_timing: bool=True) -> None:
     """Scan and transactionally replace a legacy evaluation panel."""
     return _impl_collect_and_store_results(cm_root, db_path, dataset, metric or _CURRENT_METRIC, clear_dataset, legacy_timing)
 
-def _fetch_eval_rows(db_path: str, dataset: str, metric: Optional[str]=None):
+def _fetch_eval_rows(db_path: str, dataset: str, metric: str | None=None):
     return _impl_fetch_eval_rows(db_path, dataset, metric or _CURRENT_METRIC)
 
-def _fetch_eval_rows_full(db_path: str, dataset: str, metric: Optional[str]=None):
+def _fetch_eval_rows_full(db_path: str, dataset: str, metric: str | None=None):
     return _impl_fetch_eval_rows_full(db_path, dataset, metric or _CURRENT_METRIC)
 
-def _export_gap_train_test(db_path: str, dataset: str, export_dir: Optional[str], metric: Optional[str]=None):
+def _export_gap_train_test(db_path: str, dataset: str, export_dir: str | None, metric: str | None=None):
     return _impl_export_gap_train_test(db_path, dataset, export_dir, metric or _CURRENT_METRIC)
 
-def _print_gap_train_test(db_path: str, dataset: str, metric: Optional[str]=None):
+def _print_gap_train_test(db_path: str, dataset: str, metric: str | None=None):
     return _impl_print_gap_train_test(db_path, dataset, metric or _CURRENT_METRIC)
 
-def _acc_vs_delta_and_auc(db_path: str, dataset: str, theta_step: int=15, out_dir: Optional[str]=None, metric: Optional[str]=None):
+def _acc_vs_delta_and_auc(db_path: str, dataset: str, theta_step: int=15, out_dir: str | None=None, metric: str | None=None):
     return _impl_acc_vs_delta_and_auc(db_path, dataset, theta_step, out_dir, metric or _CURRENT_METRIC)
 
-def query_best_models(db_path: str, dataset: str, alpha: float=0.7, top_n: int=500, theta_step: int=15, metric: Optional[str]=None, legacy_timing: bool=False, *, exports_dir=None) -> None:
+def query_best_models(db_path: str, dataset: str, alpha: float=0.7, top_n: int=500, theta_step: int=15, metric: str | None=None, legacy_timing: bool=False, *, exports_dir=None) -> None:
     """Build the legacy per-dataset ranking and rotation report."""
     return _impl_query_best_models(db_path, dataset, alpha, top_n, theta_step, metric or _CURRENT_METRIC, legacy_timing, exports_dir=exports_dir)
 

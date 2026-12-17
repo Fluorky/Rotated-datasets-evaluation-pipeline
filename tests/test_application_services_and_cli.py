@@ -16,7 +16,7 @@ from src.application.config import Workspace, normalize_dataset, normalize_metri
 from src.application import services as svc
 from src.cli import app
 from src.scripts import reproduce_publication as pub
-from test_publication_integration import make_panel, completed
+from test_publication_integration import make_panel, completed as completed
 
 
 @pytest.fixture(autouse=True)

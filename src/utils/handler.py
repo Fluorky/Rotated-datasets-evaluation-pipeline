@@ -54,7 +54,7 @@ def rotate_images(
     for img in images:
         # Preserve the historical global-random behavior for direct callers,
         # while allowing the preprocessing pipeline to inject an isolated RNG.
-        angle = rng.uniform(*angle_range) if rng is not None else random.uniform(*angle_range)
+        angle = rng.uniform(*angle_range) if rng is not None else random.uniform(*angle_range)  # nosec B311: reproducible augmentation, not cryptography
         pil_img = Image.fromarray(img)
         rotated_img = pil_img.rotate(angle)
         rotated_images.append(np.array(rotated_img, dtype=np.uint8))
@@ -106,12 +106,12 @@ def rotate_and_save_ranges(input_path: str, output_base: str, angle_ranges: list
     if 'legacy' in states and 'missing' in states:
         raise ValueError('Cannot resume unverified legacy range')
     images,n,rows,cols=load_mnist_images(input_path)
-    rng=random.Random(seed)
+    rng=random.Random(seed)  # nosec B311: reproducible augmentation, not cryptography
     for (folder,a,b),state in zip(plans,states):
         if state!='missing' and not overwrite:
             for _ in range(n):rng.uniform(a,b)
             continue
-        def writer(x,y):
+        def writer(x,y,a=a,b=b):
             save_mnist_images(str(x),rotate_images(images,(a,b),rng=rng),n,rows,cols)
             shutil.copyfile(source.labels,y)
         if not publish_pair(folder,split,'ubyte',evidence,contract,writer,overwrite=overwrite):
@@ -224,7 +224,7 @@ def generate_train_test_scenarios(
     Ensures 'dataset_mnist_non_rotated' and the training set itself are included in the test list.
     Adds random diverse test sets (up to `max_tests` in total).
     """
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # nosec B311: reproducible augmentation, not cryptography
 
     # Recursively find all directories in the merged_datasets_dir
     all_sets = []
@@ -421,7 +421,7 @@ def rotate_and_save_ranges_npy(images_in: str, labels_in: str, base_out: str, sp
     for (folder,a,b),state in zip(plans,states):
         angles=rng.uniform(low=a,high=b,size=(source.count,)).astype(np.float32)
         if state!='missing' and not overwrite:continue
-        def writer(images,labels):
+        def writer(images,labels,angles=angles):
             rotated=np.empty_like(x)
             for i,angle in enumerate(angles):rotated[i]=_rotate_batch_nchw(x[i:i+1],float(angle))[0]
             _save_npy_pair(str(images),str(labels),rotated[:,0] if rotated.shape[1]==1 else np.transpose(rotated,(0,2,3,1)),y)

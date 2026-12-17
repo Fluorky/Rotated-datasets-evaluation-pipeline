@@ -48,7 +48,6 @@ def main():
     # process each dataset
     for ds in args.dataset:
         ds_upper = ds.strip().upper()
-        ds_lower = ds.strip().lower()
 
         # Resolve family paths:
         fam_dir = Path(args.family_dir) if args.family_dir else None

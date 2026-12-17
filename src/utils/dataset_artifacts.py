@@ -326,4 +326,4 @@ def merge_pairs(input_dirs, out_dir, splits, fmt, *, overwrite=False):
         raise ValueError('Cannot resume unverified legacy merge')
     for split,pairs,evidence,contract in plans:
         publish_pair(out_dir,split,fmt,evidence,contract,
-                     lambda a,b:write_merge(pairs,a,b),overwrite=overwrite)
+                     lambda a,b,pairs=pairs:write_merge(pairs,a,b),overwrite=overwrite)

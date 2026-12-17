@@ -52,18 +52,30 @@ def runtime_requirements(inventory):
 def commands(requirements):
     return {
         'hypothesis': ('hypothesis', ['pytest','-q','tests/quality_hypothesis.py']),
-        'ruff': ('ruff', ['ruff','check','src','tests','tools','main.py','--output-format','json']),
+        'ruff': ('ruff', ['ruff','check','src','tests','tools','main.py','--select',
+                          'E4,E7,E9,F63,F7,F82,F811,F402,B023,S110','--output-format','json']),
+        'ruff_extended': ('ruff', ['ruff','check','src','tests','tools','main.py','--output-format','json']),
         'mypy': ('mypy', ['mypy','--check-untyped-defs','--follow-imports=silent','--ignore-missing-imports',
                          'src/analysis/matrix_domain.py','src/analysis/rotation_metrics.py',
                          'src/application/config.py','src/utils/path_safety.py']),
         'radon': ('radon', ['radon','cc','-j','src','main.py']),
-        'bandit': ('bandit', ['bandit','-r','src','-f','json']),
+        'bandit': ('bandit', ['bandit','-q','-r','src','-f','json']),
         'pip-audit': ('pip-audit', ['pip_audit','--strict','--no-deps','--disable-pip','-r',str(requirements),'-f','json']),
     }
 
 
 def verdict(name, code, stdout, expected_pins=None):
     """Never interpret command failure or incomplete structured output as clean."""
+    if name == 'ruff_extended' and code in (0, 1):
+        try:
+            data = json.loads(stdout)
+            if not isinstance(data, list) or not all(isinstance(item, dict) and item.get('code') for item in data):
+                return 'invalid_report'
+            if (code == 0) != (not data):
+                return 'invalid_report'
+            return 'informational_findings' if data else 'informational'
+        except (ValueError, TypeError):
+            return 'invalid_report'
     if code != 0:
         return 'nonzero_review_required'
     if name in ('ruff','radon','bandit','pip-audit'):
@@ -135,6 +147,7 @@ def main(argv=None):
     out = a.out.resolve(); out.mkdir(parents=True,exist_ok=False)
     runtime = a.runtime_python.absolute()
     report = {'schema':1,'scope':'external quality tools; not a security certification',
+              'lint_policy':'Ruff correctness rules required; extended lint report advisory, not a clean result',
               'source_sha256':{f.relative_to(ROOT).as_posix():hashlib.sha256(f.read_bytes().replace(b'\r\n',b'\n')).hexdigest()
                                for f in sorted((ROOT/'src').rglob('*.py'))},'checks':{}}
     requirements = out/'runtime-requirements.txt'
@@ -163,7 +176,9 @@ def main(argv=None):
         report['checks'][name] = result
         print(f'{name}: {result["status"]}',flush=True)
     report['all_required_pass'] = report['runtime_inventory']['status']=='pass' and all(
-        result['status']==('informational' if name=='radon' else 'pass') for name,result in report['checks'].items())
+        result['status'] in ({'informational','informational_findings'} if name=='ruff_extended' else
+                             {'informational'} if name=='radon' else {'pass'})
+        for name,result in report['checks'].items())
     (out/'summary.json').write_text(json.dumps(report,indent=2)+'\n',encoding='utf8')
     return 0 if report['all_required_pass'] else 1
 

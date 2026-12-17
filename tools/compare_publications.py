@@ -87,13 +87,13 @@ def database_comparison(left: Path,right: Path) -> dict:
             raise ValueError('Database scopes differ')
         result={}
         for table in TABLES:
-            columns=lambda schema:[r[1] for r in conn.execute(f'PRAGMA {schema}.table_info({table})')]
+            columns=lambda schema,table=table:[r[1] for r in conn.execute(f'PRAGMA {schema}.table_info({table})')]
             names=columns('main')
             if names!=columns('candidate') or SNAPSHOT not in names:
                 raise ValueError(f'Database column mismatch: {table}')
             fields=','.join('x."'+n.replace('"','""')+'"' for n in names if n!=SNAPSHOT)
             # EXCEPT compares sets; row counts separately detect duplicate multiplicity.
-            select=lambda schema:f'SELECT s.dataset,s.panel,s.metric,{fields} FROM {schema}.{table} x JOIN {schema}.snapshots s ON x.snapshot=s.snapshot'
+            select=lambda schema,fields=fields,table=table:f'SELECT s.dataset,s.panel,s.metric,{fields} FROM {schema}.{table} x JOIN {schema}.snapshots s ON x.snapshot=s.snapshot'
             counts=[conn.execute(f'SELECT COUNT(*) FROM {schema}.{table}').fetchone()[0] for schema in ('main','candidate')]
             changes=[conn.execute(f'SELECT COUNT(*) FROM ({select(a)} EXCEPT {select(b)})').fetchone()[0] for a,b in [('main','candidate'),('candidate','main')]]
             result[table]={'reference_rows':counts[0],'candidate_rows':counts[1],'reference_only':changes[0],'candidate_only':changes[1],

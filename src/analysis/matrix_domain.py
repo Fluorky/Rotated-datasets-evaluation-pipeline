@@ -49,17 +49,17 @@ def _per_class_acc_from_cm(cm: np.ndarray) -> np.ndarray:
     return acc
 
 
-def _is_train_like(test_case: str, model_name: str = "") -> Optional[bool]:
+def _is_train_like(test_case: str, model_name: str = "") -> bool | None:
     """Same named scenario, not a claim about distributional OOD."""
     return same_scenario(model_name, test_case)
 
 
-def _angle_center_from_name(name: str) -> Optional[float]:
+def _angle_center_from_name(name: str) -> float | None:
     iv = _interval_from_token(name)
     return _center_deg(iv) if iv else None
 
 
-def _norm_minmax_dict(d: Dict[str, float]) -> Dict[str, float]:
+def _norm_minmax_dict(d: dict[str, float]) -> dict[str, float]:
     if not d:
         return {}
     vmin = min(d.values());
@@ -68,7 +68,7 @@ def _norm_minmax_dict(d: Dict[str, float]) -> Dict[str, float]:
     return {k: (v - vmin) / span for k, v in d.items()}
 
 
-def _trimmed_mean(values: List[float], trim: float = 0.10) -> float:
+def _trimmed_mean(values: list[float], trim: float = 0.10) -> float:
     if not values:
         return 0.0
     n = len(values);
@@ -85,7 +85,7 @@ def _validate_ranking(alpha, top_n):
         raise ValueError("top_n must be a positive integer")
 
 
-def _iqr(values: List[float]) -> float:
+def _iqr(values: list[float]) -> float:
     if not values:
         return 0.0
     arr = np.array(values, dtype=float)
@@ -105,8 +105,8 @@ class QualityStats(TypedDict):
     iqr: float
 
 
-def _extended_stats_table(acc_by_model: Dict[str, List[float]]) -> List[QualityStats]:
-    tab: List[QualityStats] = []
+def _extended_stats_table(acc_by_model: dict[str, list[float]]) -> list[QualityStats]:
+    tab: list[QualityStats] = []
     for model, accs in acc_by_model.items():
         accs_clean = [a for a in accs if a is not None]
         if not accs_clean:

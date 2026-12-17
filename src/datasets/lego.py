@@ -52,7 +52,7 @@ def stratified_split(entries, train_ratio=0.8, seed=RANDOM_SEED):
     for path, lab in entries:
         by_label[lab].append(path)
 
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # nosec B311: reproducible augmentation, not cryptography
     train_entries, test_entries = [], []
     for lab, files in sorted(by_label.items()):
         files = sorted(files)

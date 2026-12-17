@@ -1,9 +1,7 @@
 """Exercise the complete publication command against synthetic raw files."""
 import csv
 import json
-from pathlib import Path
 import sqlite3
-import hashlib
 
 import numpy as np
 import pytest

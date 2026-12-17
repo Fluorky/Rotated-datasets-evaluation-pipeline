@@ -202,9 +202,9 @@ def quick_line_block(dataset: str, df: pd.DataFrame, precision: int = 3, latex: 
         if r.get("comparison") != "paired_scenarios":
             continue
         # accept both naming variants
-        def pick(*names):
+        def pick(*names, row=r):
             for n in names:
-                if n in r: return r[n]
+                if n in row: return row[n]
             return None
         a_b = pick("avg_base", "base_avg");   a_o = pick("avg_opt", "avg");    d_avg = pick("d_avg", "Δavg")
         u_b = pick("AUC_base", "base_auc");   u_o = pick("AUC_opt", "AUC_theta");    d_auc = pick("d_AUC", "ΔAUC")

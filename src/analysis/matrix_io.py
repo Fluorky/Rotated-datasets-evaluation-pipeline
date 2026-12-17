@@ -65,13 +65,12 @@ def tee_to_file(log_file: Optional[str]):
             self.b.flush()
 
     old = sys.stdout
-    f = open(log_file, "w", encoding="utf-8")
-    sys.stdout = TeeWriter(old, f)
-    try:
-        yield
-    finally:
-        sys.stdout = old
-        f.close()
+    with open(log_file, "w", encoding="utf-8") as f:
+        sys.stdout = TeeWriter(old, f)
+        try:
+            yield
+        finally:
+            sys.stdout = old
 
 
 def _log_header(dataset: str, alpha: float, metric: str, theta_step: int, top_n: int):

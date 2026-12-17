@@ -170,6 +170,7 @@ def test_npy_merge_runs_when_output_directory_already_exists(tmp_path):
 
 def test_generate_scenarios_always_keeps_non_rotated_baseline(tmp_path):
     import json
+
     from src.utils.handler import generate_train_test_scenarios
 
     names = ["dataset_mnist_non_rotated", "rotated-30", "rotated-60"]
@@ -188,6 +189,7 @@ def test_generate_scenarios_always_keeps_non_rotated_baseline(tmp_path):
 
 def test_rotate_images_without_rng_preserves_global_random_seed_behavior():
     import random
+
     from src.utils.handler import rotate_images
 
     images = np.arange(64, dtype=np.uint8).reshape(1, 8, 8)

@@ -46,7 +46,7 @@ def environment():
     import platform
     from importlib.metadata import version, PackageNotFoundError
     versions = {}
-    for name in ('numpy', 'pandas', 'matplotlib', 'scipy', 'opencv-python', 'seaborn'):
+    for name in ('numpy', 'pandas', 'matplotlib', 'scipy', 'opencv-python', 'seaborn', 'pillow', 'fonttools'):
         try:
             versions[name] = version(name)
         except PackageNotFoundError:

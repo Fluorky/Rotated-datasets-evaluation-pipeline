@@ -225,8 +225,8 @@ def test_combined_angular_plot_accepts_verified_curve_geometry(tmp_path):
         try:combined.plot_all_on_one('MNIST',str(root),str(tmp_path/'missing.png'))
         finally:plt.close('all')
     frame=pd.DataFrame({'delta':range(0,181,15),'accuracy':[.6]*13})
-    for family in combined.FAMILIES:
+    for family_name in combined.FAMILIES:
         for act in ('linear','log'):
-            frame.to_csv(root/f'family_acc_vs_delta_{family}-{act}.csv',index=False)
+            frame.to_csv(root/f'family_acc_vs_delta_{family_name}-{act}.csv',index=False)
     out=tmp_path/'combined.png';combined.plot_all_on_one('MNIST',str(root),str(out),dpi=60,ymin=.5,ymax=1.)
     assert out.stat().st_size>1000 and not plt.get_fignums()

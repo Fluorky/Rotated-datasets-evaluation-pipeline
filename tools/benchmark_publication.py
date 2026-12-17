@@ -6,16 +6,16 @@ specific, not physical disk throughput. No cold-cache claim is made.
 from __future__ import annotations
 
 import argparse
-from contextlib import redirect_stdout
 import json
 import os
-from pathlib import Path
 import platform
 import statistics
 import subprocess
 import sys
 import tempfile
 import time
+from contextlib import redirect_stdout
+from pathlib import Path
 
 
 def resources():
@@ -59,8 +59,8 @@ def resources():
 
 def worker(args):
     sys.path.insert(0, str(args.repo.resolve()))
+    from src.analysis.provenance import derivation_fingerprint, environment
     from src.scripts.reproduce_publication import reproduce, verify_publication
-    from src.analysis.provenance import environment, derivation_fingerprint
     with redirect_stdout(sys.stderr):
         fingerprint = derivation_fingerprint()
         env = environment()

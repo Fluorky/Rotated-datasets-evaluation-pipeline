@@ -42,3 +42,15 @@ def test_audit_cannot_pass_with_omitted_dependency():
 def test_inventory_requires_local_project():
     with pytest.raises(ValueError,match='exactly one'):
         TOOL['runtime_requirements']({'packages':[{'name':'pip','version':'25'}]})
+
+
+@pytest.mark.parametrize('code,data,status',[
+    (0, [], 'informational'),
+    (1, [{'code':'I001'}], 'informational_findings'),
+    (0, [{'code':'I001'}], 'invalid_report'),
+    (1, [], 'invalid_report'),
+    (1, {}, 'invalid_report'),
+    (2, [], 'nonzero_review_required'),
+])
+def test_extended_lint_is_advisory_but_failures_are_not(code,data,status):
+    assert TOOL['verdict']('ruff_extended',code,json.dumps(data)) == status

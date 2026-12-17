@@ -1,11 +1,16 @@
 """Opt-in Hypothesis contracts: run explicitly with pytest tests/quality_hypothesis.py."""
 from fractions import Fraction
 
-from hypothesis import given, settings, strategies as st
 import numpy as np
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
-from src.analysis.matrix_domain import _micro_acc_from_cm, _per_class_acc_from_cm, _macro_acc_from_cm
+from src.analysis.matrix_domain import (
+    _macro_acc_from_cm,
+    _micro_acc_from_cm,
+    _per_class_acc_from_cm,
+)
 from src.analysis.rotation_metrics import circular_delta, curve_metrics
 
 

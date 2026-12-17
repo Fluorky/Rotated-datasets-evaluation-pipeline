@@ -81,7 +81,7 @@ def check_sdist(sdist, source):
     seen = set()
     root_name = None
     root_files = {'pyproject.toml','MANIFEST.in','LICENSE','README.md','CHANGELOG.md','CITATION.cff',
-                  'main.py','requirements.txt','requirements-dev.txt','workspace.example.toml','TEST_LAYOUT.md',
+                  'main.py','requirements.txt','requirements-historical.txt','requirements-dev.txt','workspace.example.toml','TEST_LAYOUT.md',
                   '.coveragerc','.coveragerc.full','PKG-INFO','setup.cfg','V5_INTEGRITY.md',
                   'HISTORICAL_REGRESSION.md','MACRO_VALIDATION.md','METRIC_DEFINITIONS.md','NUMERIC_CHANGES.md',
                   'RC2_ENGINEERING.md','REPRODUCIBILITY_V5_4_RC1.md','SQLITE_V5_2.md'}
@@ -101,7 +101,7 @@ def check_sdist(sdist, source):
             if name in expected:
                 if t.extractfile(item).read() != expected[name]:
                     raise ValueError(f'Sdist package mismatch: {name}')
-            elif len(rel.parts) == 1 and (name in root_files or (name.startswith(('AUDIT','V6_')) and name.endswith('.md'))):
+            elif len(rel.parts) == 1 and (name in root_files or (name.startswith(('AUDIT','V6_','V7_')) and name.endswith('.md'))):
                 pass
             elif rel.parts[0] in ('tests', 'tools') and rel.suffix == '.py':
                 pass
@@ -134,7 +134,7 @@ for name,digest in expected.items():
     assert hashlib.sha256((root/name).read_bytes()).hexdigest()==digest,name
 assert {p.relative_to(root).as_posix() for p in (root/'src').rglob('*.py')} == {n for n in expected if n.endswith('.py')}
 dist=distribution('rotated-datasets-evaluation-pipeline')
-assert dist.version == __version__ == '6.6.0'
+assert dist.version == __version__ == '7.0.0rc1'
 assert [(e.name,e.value) for e in dist.entry_points if e.group=='console_scripts']==[('rdep','src.cli:app')]
 assert sum(len(load_expected(DEFAULT_EXPECTED,d,'publication')[0]) for d in ('MNIST','LEGO','GTSRB','GTSRB_RGB'))==58828
 print(json.dumps({'version':__version__,'installed_root':str(root),'scripts':sysconfig.get_path('scripts'),'fingerprint':derivation_fingerprint()}))

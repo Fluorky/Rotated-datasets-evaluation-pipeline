@@ -28,7 +28,7 @@ import matplotlib.pyplot as plt
 def _export_per_class_matrix(
         model: str,
         mat: np.ndarray,
-        angle_bins: List[int],
+        angle_bins: list[int],
         out_dir: str,
         title: str
 ):
@@ -65,7 +65,7 @@ def export_per_class_vs_angle(
         dataset: str,
         theta_step: int = 15,
         by_delta: bool = False,
-        *, exporter=None, exports_dir: Optional[Path] = None,
+        *, exporter=None, exports_dir: Path | None = None,
 ):
     """
     Build per-class accuracy heatmaps per model:
@@ -108,7 +108,7 @@ def export_per_class_vs_angle(
                 continue
 
             # buckets: angle_bin -> list of per-class vectors
-            buckets: Dict[int, List[np.ndarray]] = defaultdict(list)
+            buckets: dict[int, list[np.ndarray]] = defaultdict(list)
 
             for test_subdir in sorted(os.listdir(model_path)):
                 cmf = os.path.join(model_path, test_subdir, "confusion_matrix.npy")
