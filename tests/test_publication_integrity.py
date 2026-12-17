@@ -9,7 +9,7 @@ from src.analysis.inventory import load_expected, require_complete, pair_key, mo
 from src.analysis.provenance import write_manifest, verify_manifest
 from src.analysis import log_ingestor as li, matrix_analyzer as ma
 from src.utils.handler import rotate_and_save_ranges_npy
-from test_external_v53_review import make_panel, ingest
+from test_experiment_identity_regressions import make_panel, ingest
 
 
 def test_exact_expected_panel_rejects_missing_extra_and_wrong_dataset(tmp_path):

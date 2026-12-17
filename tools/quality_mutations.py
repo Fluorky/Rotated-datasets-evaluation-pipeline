@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 
 ROOT = Path(__file__).resolve().parents[1]
-TEST = 'tests/test_v63_properties.py::'
+TEST = 'tests/test_scientific_properties.py::'
 
 
 @dataclass(frozen=True)
@@ -112,7 +112,7 @@ def main(argv=None):
     if args.jobs<1 or args.timeout<1:parser.error('jobs and timeout must be positive')
     with tempfile.TemporaryDirectory(prefix='rdep-mutation-baseline-') as name:
         root=Path(name);copy_tree(root)
-        baseline,detail=run_tests(root,'tests/test_v63_properties.py',args.timeout)
+        baseline,detail=run_tests(root,'tests/test_scientific_properties.py',args.timeout)
     if baseline!='passed':
         print('Baseline failed:',detail,file=sys.stderr);return 2
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as executor:

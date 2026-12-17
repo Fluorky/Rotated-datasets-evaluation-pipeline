@@ -1,4 +1,5 @@
 include pyproject.toml MANIFEST.in LICENSE README.md CHANGELOG.md CITATION.cff
+include TEST_LAYOUT.md
 include main.py requirements.txt requirements-dev.txt workspace.example.toml
 include .coveragerc .coveragerc.full
 include AUDIT*.md V6_*.md V5_INTEGRITY.md HISTORICAL_REGRESSION.md MACRO_VALIDATION.md METRIC_DEFINITIONS.md NUMERIC_CHANGES.md RC2_ENGINEERING.md REPRODUCIBILITY_V5_4_RC1.md SQLITE_V5_2.md

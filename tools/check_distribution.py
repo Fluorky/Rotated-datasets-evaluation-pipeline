@@ -81,7 +81,7 @@ def check_sdist(sdist, source):
     seen = set()
     root_name = None
     root_files = {'pyproject.toml','MANIFEST.in','LICENSE','README.md','CHANGELOG.md','CITATION.cff',
-                  'main.py','requirements.txt','requirements-dev.txt','workspace.example.toml',
+                  'main.py','requirements.txt','requirements-dev.txt','workspace.example.toml','TEST_LAYOUT.md',
                   '.coveragerc','.coveragerc.full','PKG-INFO','setup.cfg','V5_INTEGRITY.md',
                   'HISTORICAL_REGRESSION.md','MACRO_VALIDATION.md','METRIC_DEFINITIONS.md','NUMERIC_CHANGES.md',
                   'RC2_ENGINEERING.md','REPRODUCIBILITY_V5_4_RC1.md','SQLITE_V5_2.md'}

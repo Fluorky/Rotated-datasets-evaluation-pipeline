@@ -48,5 +48,5 @@ src = ["_resources/*.json", "_resources/*.toml", "_resources/scenarios/*.json"]
 
 [tool.mutmut]
 source_paths = ["src/"]
-pytest_add_cli_args_test_selection = ["tests/test_v63_properties.py", "tests/test_matrix_analyzer_core.py", "tests/test_matrix_analyzer_rotation.py"]
+pytest_add_cli_args_test_selection = ["tests/test_scientific_properties.py", "tests/test_matrix_analyzer_core.py", "tests/test_matrix_analyzer_rotation.py"]
 also_copy = ["configs/", "src/_resources/"]
