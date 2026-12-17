@@ -1,5 +1,12 @@
 # Rotated Datasets Evaluation Pipeline
 
+## V6.4 performance engineering
+
+See [performance methods and benchmarks](V6_4_PERFORMANCE.md). The publication
+verifier and pipeline reuse bounded pure parsing results and the canonical
+SQLite digest encoder without weakening verification. Run
+`python tools/benchmark_publication.py --help` for isolated timed trials.
+
 ## V6.3 quality engineering
 
 See [quality contracts and regression tools](V6_3_QUALITY.md). The seeded property

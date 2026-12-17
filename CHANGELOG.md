@@ -1,3 +1,10 @@
+# V6.4 (performance candidate)
+
+- Profile historical verification and synthetic full reproduction.
+- Bound pure scenario and identity parsing caches; reuse the canonical JSON encoder.
+- Add isolated process benchmarks for wall time, CPU, peak RSS and process I/O.
+- Preserve scientific definitions, schema and integrity checks.
+
 # V6.3 (quality candidate)
 
 - Add seeded mathematical, identity, dataset round-trip and reporting contracts.
