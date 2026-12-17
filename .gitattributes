@@ -1,1 +1,4 @@
 *.npy filter=lfs diff=lfs merge=lfs -text
+
+# Scientific panel and bundled templates: portable resource hashes
+src/_resources/** -text whitespace=cr-at-eol

@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=77,<83"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rotated-datasets-evaluation-pipeline"
+dynamic = ["version"]
+description = "Reproducible evaluation of image classifiers across rotation scenarios"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = [
+    "numpy>=2.0.2,<3",
+    "pandas>=2.2.3,<3",
+    "matplotlib>=3.9.4,<4",
+    "scipy>=1.14,<2",
+    "seaborn>=0.13.2,<0.14",
+    "opencv-python>=4.13,<6",
+    "pillow>=11.2.1,<13",
+    "tqdm>=4.67.3,<5",
+    "typer>=0.26.3,<1",
+]
+
+[project.optional-dependencies]
+download = ["kaggle>=1.7.4,<2"]
+test = ["pytest>=9,<10", "pytest-cov>=7,<8", "coverage>=7,<8"]
+build = ["build>=1.2,<2"]
+quality = ["hypothesis", "mutmut; sys_platform != 'win32'", "mypy", "ruff", "radon", "bandit", "pip-audit"]
+
+[project.scripts]
+rdep = "src.cli:app"
+
+[tool.setuptools]
+include-package-data = false
+package-dir = {"" = "."}
+
+[tool.setuptools.dynamic]
+version = {attr = "src.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src", "src.*"]
+namespaces = false
+
+[tool.setuptools.package-data]
+src = ["_resources/*.json", "_resources/*.toml", "_resources/scenarios/*.json"]

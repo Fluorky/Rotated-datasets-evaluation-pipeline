@@ -8,6 +8,8 @@ import typer
 
 from src.application.config import Workspace, DATASET_CONFIG, normalize_dataset, normalize_metric
 from src.application import services
+from src import __version__
+from src.resources import init_workspace
 
 app = typer.Typer(help="CLI for generating rotated datasets and analyzing model evaluation results.", no_args_is_help=True)
 SUPPORTED_DATASETS = set(DATASET_CONFIG)
@@ -22,11 +24,19 @@ def _invoke(function, *args, **kwargs):
         raise typer.Exit(1) from exc
 
 
+def _version_callback(value: bool):
+    if value:
+        typer.echo(__version__)
+        raise typer.Exit()
+
+
 @app.callback()
 def configure(ctx: typer.Context,
               config: Optional[Path] = typer.Option(None, "--config", help="TOML workspace configuration."),
               workspace: Optional[Path] = typer.Option(None, "--workspace", help="Base directory for default paths."),
-              verbose: bool = typer.Option(False, "--verbose", help="Application debug messages on stderr.")):
+              verbose: bool = typer.Option(False, "--verbose", help="Application debug messages on stderr."),
+              version: bool = typer.Option(False, "--version", callback=_version_callback, is_eager=True,
+                                           help="Show package version and exit.")):
     ctx.obj = _invoke(Workspace.load, config=config, workspace=workspace)
     if verbose:
         logger = logging.getLogger('src.application')
@@ -238,6 +248,12 @@ def best_models_cmd(
     """Rank models for a dataset and save CSV summaries."""
     _invoke(services.best_models, dataset, results_dir or ctx.obj.results_dir / "heatmaps", out_dir,
             publication_root=publication_root, allow_legacy=allow_legacy)
+
+
+@app.command("init-workspace")
+def init_workspace_cmd(out: Path = typer.Option(..., "--out")):
+    """Copy bundled configuration templates into a new workspace."""
+    typer.echo(_invoke(init_workspace, out))
 
 
 @app.command("publication-run")

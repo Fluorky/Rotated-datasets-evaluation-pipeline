@@ -1,0 +1,15 @@
+include pyproject.toml MANIFEST.in LICENSE README.md CHANGELOG.md CITATION.cff
+include main.py requirements.txt requirements-dev.txt workspace.example.toml
+include .coveragerc .coveragerc.full
+include AUDIT*.md V6_*.md V5_INTEGRITY.md HISTORICAL_REGRESSION.md MACRO_VALIDATION.md METRIC_DEFINITIONS.md NUMERIC_CHANGES.md RC2_ENGINEERING.md REPRODUCIBILITY_V5_4_RC1.md SQLITE_V5_2.md
+recursive-include configs *.json
+recursive-include src *.py *.json *.toml
+recursive-include tests *.py
+recursive-include tools *.py
+global-exclude *.pyc *.pyo *.npy *.npz *.sqlite *.db *.zip *.whl *.log
+prune dataset
+prune results
+prune MasterThesis
+prune .venv
+prune build
+prune dist

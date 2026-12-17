@@ -30,8 +30,9 @@ from src.analysis.inventory import load_expected, require_complete, pair_key
 from src.scripts.regenerate_rotation_results import regenerate
 from src.scripts.plot_perf_vs_time_scatter import plot
 
+from src.resources import DEFAULT_EXPECTED
+
 DATASETS = ('MNIST', 'LEGO', 'GTSRB', 'GTSRB_RGB')
-DEFAULT_EXPECTED = Path(__file__).resolve().parents[2] / 'configs/historical_panel_v53.json'
 
 
 def _read_verified(root, rel, digest):
