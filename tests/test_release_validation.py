@@ -44,3 +44,10 @@ def test_release_gate_never_accepts_missing_or_failed_steps():
     steps['external_audit']['status'] = 'pass'
     del steps['regression']
     assert not TOOL['all_pass'](steps)
+
+
+def test_build_frontend_is_required():
+    steps = {k: {'status': 'pass'} for k in ('build_environment', 'build', 'runtime_environment', 'runtime_install',
+             'runtime_check', 'quality_install', 'quality_check', 'tests', 'coverage_report', 'coverage_json',
+             'mutations', 'package_validation', 'external_audit', 'historical_reproduction', 'regression', 'coverage_gate')}
+    assert not TOOL['all_pass'](steps)

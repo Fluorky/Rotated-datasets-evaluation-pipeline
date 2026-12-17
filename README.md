@@ -1,10 +1,13 @@
 # Rotated Datasets Evaluation Pipeline
 
-## V7.0 local research release candidate
+## V7.0 stable local research framework
 
-See [V7 release validation](V7_RELEASE_CANDIDATE.md) for a single local validation
-run, isolated dependency upgrades, release gates and scientific limitations.
-No publication to PyPI is required.
+Install locally from a built wheel or use `python -m pip install -e .` in a
+separate virtual environment with `requirements.txt` constraints. See
+[V7 release notes and acceptance evidence](V7_RELEASE.md) and the
+[validation procedure](V7_RELEASE_CANDIDATE.md). No PyPI publication is required.
+Historical dependency pins are retained for provenance, not recommended for
+new installations.
 
 ## V6.5 local packaging and portability
 

@@ -1,0 +1,52 @@
+# V7.0.0 — stable local research framework
+
+## Acceptance basis (17 December 2026)
+
+The local Windows RC1 validation was performed on the 173-file candidate
+(commit `1ed1707`), followed by audit and lossless-figure gate corrections
+(commit `17030bb`). The reported 75 production Python source SHA-256 values
+match the exact archived candidate, normalized for CRLF. This release promotes
+that accepted code, changing only `src/__init__.py` among production modules
+(version metadata). No metrics, historical panel, dependencies or schema change.
+The release driver also explicitly requires the build-frontend step.
+
+Evidence from the user's Windows RC1 run: 582 passed, four skipped because of
+symlink permissions; 84.7785% statement and 76.2145% branch coverage; 20/20
+curated mutations detected. The preceding Linux candidate had 586 passed.
+All five required external tool checks passed in the follow-up: Hypothesis,
+Ruff correctness rules, scoped Mypy, Bandit and pip-audit (27 external installed
+distributions, zero reported vulnerabilities). The extended Ruff report has
+findings; Radon is informational. Full Mutmut was not run. These are scoped
+checks, not a guarantee of security or exhaustive correctness.
+
+Historical V6.6 versus V7 RC1 regression: 230 verified artifacts in each;
+136 identical CSVs, 20 differing only in declared snapshot identifiers;
+24 normalized SVGs equal; 28 PNGs have exact decoded pixels, dimensions,
+mode and non-IDAT chunks, with different compressed encoding only. All
+119028 source records, 1372 run records, 76205 epoch records and 58828 quality
+records agree after snapshot scope mapping. No other stable artifact differences.
+Historical archive reproduction on Windows took 253 seconds in this run.
+
+## Local installation and release validation
+
+Use Python 3.12 or 3.13 and a separate environment. Build locally with
+`python -m build --outdir <new-dist-directory>` and install the generated
+`rotated_datasets_evaluation_pipeline-7.0.0-py3-none-any.whl` using
+`python -m pip install -c requirements.txt <wheel-path>`. Run `pip check`,
+`rdep --version` and `rdep publication-verify --out <publication>`.
+No upload to PyPI or modification of repository visibility is intended.
+The complete validation driver remains `tools/validate_release.py` (new output
+root required). Keep the original RC1 reports, follow-up reports and historical
+publications intact. The stable version metadata changes the derivation hash;
+new stable reproductions have new snapshot identifiers. Do not relabel or
+modify the accepted RC1 publication to pretend it was produced by 7.0.0.
+
+The final Windows wheel build, installed-runtime check and stable version
+regression are to be run locally before the stable tag. Existing scientific
+limitations remain: legacy checkpoint identities are path-based; epoch time
+sums are not wall-clock training time; semantic class names have not been
+independently verified; the frozen observed panel is not proof of intended
+experimental design. The dependency constraints are not a complete hash-locked
+cross-platform environment. Historical pins are retained for documentation,
+not security recommendations. New image generation with updated dependencies
+is not established to be byte-identical to historical training datasets.

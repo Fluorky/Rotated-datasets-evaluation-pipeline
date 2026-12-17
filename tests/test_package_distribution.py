@@ -26,7 +26,7 @@ def test_metadata_and_entrypoint():
     deps = p['project']['dependencies']
     assert not any('kaggle' in d or 'pytest' in d for d in deps)
     assert any('kaggle' in d for d in p['project']['optional-dependencies']['download'])
-    assert __version__ == '7.0.0rc1'
+    assert __version__ == '7.0.0'
 
 
 def test_packaged_historical_panel_matches_frozen_baseline():

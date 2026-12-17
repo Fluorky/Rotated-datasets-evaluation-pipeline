@@ -7,7 +7,7 @@ authors:
     given-names: "Maciej"
 repository-code: "https://github.com/Fluorky/Rotated-datasets-evaluation-pipeline"
 license: MIT
-version: "7.0.0rc1"
+version: "7.0.0"
 abstract: "Pipeline for generating rotated image dataset variants and evaluating CNN/CyCNN models across rotation-based train-test scenarios."
 keywords:
   - rotated datasets

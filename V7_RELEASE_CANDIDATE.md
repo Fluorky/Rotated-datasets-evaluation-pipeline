@@ -1,5 +1,7 @@
 # V7.0 release candidate — local research framework
 
+> Historical candidate record. See [V7_RELEASE.md](V7_RELEASE.md) for subsequent acceptance evidence and stable release instructions. The current driver follows the checkout version.
+
 V6.7 and V6.8 are combined into one candidate (`7.0.0rc1` in Python metadata). The
 baseline is the two V6.6 remediation commits ending at `512da3f`. No training,
 public upload, license change, schema migration or change to the historical

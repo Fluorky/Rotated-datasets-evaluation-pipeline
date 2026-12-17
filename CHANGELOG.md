@@ -1,3 +1,9 @@
+# V7.0.0 (stable local research framework)
+
+- Promote the accepted V7 RC1 and follow-up validation fixes; no scientific algorithm changes.
+- Record the Windows audit, historical regression and lossless PNG equivalence evidence.
+- Synchronize package version, CLI, citation and distribution validation.
+
 # V7.0 RC1 (combined cleanup and validation candidate)
 
 - Organize validation helpers and apply selected safe lint recommendations.

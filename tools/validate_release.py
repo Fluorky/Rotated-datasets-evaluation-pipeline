@@ -15,7 +15,7 @@ import time
 import venv
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '7.0.0rc1'
+VERSION = '7.0.0'
 PIP_VERSION = '26.3.1'
 
 
