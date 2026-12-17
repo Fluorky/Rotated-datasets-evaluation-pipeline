@@ -1,5 +1,6 @@
 """Validated identities and comparison scope for archived Optuna reports."""
 import csv
+from functools import lru_cache
 import math
 from pathlib import Path
 import re
@@ -11,9 +12,20 @@ from src.analysis.rotation_metrics import (
 )
 
 
+@lru_cache(maxsize=8192)
+def _label_tokens(pattern, label):
+    # Immutable result, bounded by individual labels (not model/test pairs).
+    return frozenset(re.sub('[-_ ]', '', m.lower())
+                     for m in re.findall(r'(?i)(?<![a-z0-9])(?:'+pattern+r')(?![a-z0-9])', label))
+
+
 def _token(pattern, labels):
-    found = {re.sub('[-_ ]', '', m.lower()) for label in labels if label
-             for m in re.findall(r'(?i)(?<![a-z0-9])(?:'+pattern+r')(?![a-z0-9])', label)}
+    found = set()
+    for label in labels:
+        if label:
+            tokens = (_label_tokens(pattern, label) if type(label) is str
+                      else _label_tokens.__wrapped__(pattern, label))
+            found.update(tokens)
     if len(found)>1:
         raise ValueError(f'Conflicting identities: {sorted(found)}')
     return next(iter(found), None)

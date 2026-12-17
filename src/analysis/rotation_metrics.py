@@ -4,6 +4,7 @@ Preserves v4 midpoint semantics (including upright-containing merged fixed sets)
 Use fixed_angle for unambiguous single-orientation comparisons.
 """
 from collections import defaultdict
+from functools import lru_cache
 from statistics import mean
 import re
 import numpy as np
@@ -32,7 +33,15 @@ def canonical_scenario(name):
 
 
 def validate_scenario(name):
-    if not isinstance(name, str) or not SCENARIO.fullmatch(name):
+    if not isinstance(name, str):
+        raise ValueError(f'Invalid scenario: {name!r}')
+    return (_validate_scenario_text(name) if type(name) is str
+            else _validate_scenario_text.__wrapped__(name))
+
+
+@lru_cache(maxsize=4096)
+def _validate_scenario_text(name):
+    if not SCENARIO.fullmatch(name):
         raise ValueError(f'Invalid scenario: {name!r}')
     iv = interval_from_token(name)
     if iv is not None and not all(0 <= v <= 360 for v in iv):
@@ -57,6 +66,12 @@ def rotation_names_for_eval(model, case):
 
 
 def interval_from_token(name):
+    # Do not cache non-string inputs or exceptions. Only immutable geometry.
+    return _interval_from_text(name) if type(name) is str else _interval_from_text.__wrapped__(name)
+
+
+@lru_cache(maxsize=4096)
+def _interval_from_text(name):
     if TRAIN_TEST_SEPARATOR.search(name):
         raise ValueError('Split train/test before parsing an angle')
     s = name.lower()

@@ -258,11 +258,13 @@ def snapshot_digest(db, snapshot):
     import hashlib
     import json
     h = hashlib.sha256()
+    # Reuse the encoder, keeping the exact canonical JSON and row ordering.
+    encode = json.JSONEncoder(ensure_ascii=False, allow_nan=False,
+                              separators=(',', ':')).encode
     for table in ('snapshots', 'sources', 'runs', 'epochs', 'quality'):
         h.update(table.encode() + b'\0')
         rows = db.execute(f'SELECT * FROM {table} WHERE snapshot=?', (snapshot,))
-        for row in sorted(json.dumps(tuple(r), ensure_ascii=False, allow_nan=False,
-                                     separators=(',', ':')) for r in rows):
+        for row in sorted(encode(tuple(r)) for r in rows):
             h.update(row.encode('utf8') + b'\n')
     return h.hexdigest()
 
