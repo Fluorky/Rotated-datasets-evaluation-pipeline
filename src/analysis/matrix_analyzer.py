@@ -104,10 +104,10 @@ def _print_gap_train_test(db_path: str, dataset: str, metric: Optional[str]=None
 def _acc_vs_delta_and_auc(db_path: str, dataset: str, theta_step: int=15, out_dir: Optional[str]=None, metric: Optional[str]=None):
     return _impl_acc_vs_delta_and_auc(db_path, dataset, theta_step, out_dir, metric or _CURRENT_METRIC)
 
-def query_best_models(db_path: str, dataset: str, alpha: float=0.7, top_n: int=500, theta_step: int=15, metric: Optional[str]=None, legacy_timing: bool=False) -> None:
+def query_best_models(db_path: str, dataset: str, alpha: float=0.7, top_n: int=500, theta_step: int=15, metric: Optional[str]=None, legacy_timing: bool=False, *, exports_dir=None) -> None:
     """Build the legacy per-dataset ranking and rotation report."""
-    return _impl_query_best_models(db_path, dataset, alpha, top_n, theta_step, metric or _CURRENT_METRIC, legacy_timing)
+    return _impl_query_best_models(db_path, dataset, alpha, top_n, theta_step, metric or _CURRENT_METRIC, legacy_timing, exports_dir=exports_dir)
 
-def export_per_class_vs_angle(cm_root: str, dataset: str, theta_step: int=15, by_delta: bool=False):
+def export_per_class_vs_angle(cm_root: str, dataset: str, theta_step: int=15, by_delta: bool=False, *, exports_dir=None):
     """Build per-class angle reports using the historical exporter seam."""
-    return _impl_export_per_class_vs_angle(cm_root, dataset, theta_step, by_delta, exporter=_export_per_class_matrix)
+    return _impl_export_per_class_vs_angle(cm_root, dataset, theta_step, by_delta, exporter=_export_per_class_matrix, exports_dir=exports_dir)

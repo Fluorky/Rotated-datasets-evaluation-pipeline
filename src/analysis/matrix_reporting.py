@@ -260,6 +260,7 @@ def query_best_models(
         theta_step: int = 15,
         metric: Optional[str] = None,
         legacy_timing: bool = False,
+        *, exports_dir: Optional[Path] = None,
 ) -> None:
     """
     Per-dataset report:
@@ -273,14 +274,14 @@ def query_best_models(
     angle_grid(theta_step)
     _validate_ranking(alpha, top_n)
     metric = _normalize_metric(metric)
+    destination = Path(exports_dir) / dataset / metric if exports_dir is not None else Path(_export_root(dataset, metric))
     rows = _fetch_eval_rows(db_path, dataset, metric)
     if not rows:
-        if Path(os.getcwd(), "results", "exports", dataset, metric).exists():
+        if destination.exists():
             raise ValueError(f"No current evaluations for {dataset}/{metric}; existing exports are stale")
         print(f"⚠️ No evaluation rows for dataset '{dataset}'.")
         return
 
-    destination = Path(_export_root(dataset, metric))
     with _staged_export(destination) as export_root:
 
         # group

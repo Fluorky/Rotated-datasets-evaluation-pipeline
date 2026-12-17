@@ -399,6 +399,7 @@ def run_pipeline(
     file_format: str = "ubyte",
     overwrite: bool = False,
     seed: int = 42,
+    *, scenarios_dir: str | Path = Path("configs/scenarios"),
 ) -> None:
     """
     Run the full rotation and merging pipeline for a given dataset and file format.
@@ -442,7 +443,7 @@ def run_pipeline(
     predefined_merges(base_path, dataset_name, merged_dir, angle_ranges, fmt, overwrite=overwrite)
 
     json_out_name = f"train_test_scenarios_{dataset_name.replace('dataset_', '')}.json"
-    output_json_path = Path("configs") / "scenarios" / json_out_name
+    output_json_path = Path(scenarios_dir) / json_out_name
     output_json_path.parent.mkdir(parents=True, exist_ok=True)
 
     if output_json_path.exists() and not overwrite:

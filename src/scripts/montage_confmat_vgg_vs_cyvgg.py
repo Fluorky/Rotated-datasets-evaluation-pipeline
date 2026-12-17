@@ -1,58 +1,58 @@
-# save as: scripts/montage_confmat_vgg_vs_cyvgg.py
+"""Compose two supplied confusion-matrix images; no machine-local defaults."""
+import argparse
+from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
-import os
 
-# --- PROVIDE YOUR OWN PATHS ---
-# IMG_LEFT  = r"E:\...\confusion_matrix_VGG19-..._test_on_rotated-90-120.png"
-# IMG_RIGHT = r"E:\...\confusion_matrix_CyVGG19-..._test_on_rotated-90-120.png"
-IMG_LEFT  = r"E:\\MasterThesisLogsAll\\json_GTSRB\\confusion_matrices\\GTSRB-custom-vgg19-logpolar_dataset_GTSRB_non_rotated\\dataset_GTSRB_non_rotated_test_on_rotated-90-120\\confusion_matrix_row_norm.png"
-IMG_RIGHT = r"E:\\MasterThesisLogsAll\\json_GTSRB\\confusion_matrices\\GTSRB-custom-cyvgg19-logpolar_dataset_GTSRB_non_rotated\\dataset_GTSRB_non_rotated_test_on_rotated-90-120\\confusion_matrix_row_norm.png"
-TITLE_LEFT  = "VGG19-log — test: rotated-90-120"
-TITLE_RIGHT = "CyVGG19-log — test: rotated-90-120"
-OUT = r"D:\MasterThesis\MasterThesis\results\fig\confmat_VGG19_vs_CyVGG19_rot90-120.png"
-
-os.makedirs(os.path.dirname(OUT), exist_ok=True)
 
 def load_resize_to_same_height(path, target_h=None):
-    """Open an image and resize it to the given height (keeping aspect ratio)."""
-    im = Image.open(path).convert("RGB")
+    with Image.open(path) as source:
+        im = source.convert('RGB')
     if target_h is None:
         return im
-    w, h = im.size
-    new_w = int(w * (target_h / h))
-    return im.resize((new_w, target_h), Image.LANCZOS)
+    if target_h <= 0:
+        raise ValueError('Height must be positive')
+    return im.resize((max(1, int(im.width * target_h / im.height)), target_h), Image.Resampling.LANCZOS)
 
-# 1) Load and align the two images by height
-left0  = Image.open(IMG_LEFT).convert("RGB")
-right0 = Image.open(IMG_RIGHT).convert("RGB")
-H = min(left0.height, right0.height)
-left  = load_resize_to_same_height(IMG_LEFT, H)
-right = load_resize_to_same_height(IMG_RIGHT, H)
 
-# 2) Title bar
-pad = 16
-title_h = 48
-W = left.width + right.width + 3*pad
-Htot = H + title_h + 2*pad
+def montage(left_path: Path, right_path: Path, out: Path, *,
+            left_title='VGG19-log', right_title='CyVGG19-log') -> Path:
+    if out.resolve() in {left_path.resolve(), right_path.resolve()}:
+        raise ValueError('Output must not overwrite an input image')
+    left, right = load_resize_to_same_height(left_path), load_resize_to_same_height(right_path)
+    height = min(left.height, right.height)
+    def resize(im):
+        return im.resize((max(1, int(im.width * height / im.height)), height), Image.Resampling.LANCZOS)
+    left, right = resize(left), resize(right)
+    pad, title_h = 16, 48
+    canvas = Image.new('RGB', (left.width + right.width + 3*pad, height + title_h + 2*pad), 'white')
+    draw = ImageDraw.Draw(canvas)
+    font = ImageFont.load_default()
+    draw.text((pad, pad), left_title, fill='black', font=font)
+    draw.text((left.width + 2*pad, pad), right_title, fill='black', font=font)
+    canvas.paste(left, (pad, pad + title_h - 8))
+    canvas.paste(right, (left.width + 2*pad, pad + title_h - 8))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # Explicit, new file only. Do not silently overwrite a figure.
+    with out.open('xb') as stream:
+        try:
+            canvas.save(stream, format=Image.registered_extensions()[out.suffix.lower()], quality=95)
+        except BaseException:
+            stream.close()
+            out.unlink(missing_ok=True)
+            raise
+    return out
 
-canvas = Image.new("RGB", (W, Htot), (255,255,255))
-draw = ImageDraw.Draw(canvas)
-# Use default font; if you prefer a TTF font:
-# font = ImageFont.truetype("arial.ttf", 20)
-font = ImageFont.load_default()
 
-# 3) Draw titles
-x_left = pad
-x_right = pad + left.width + pad
-y_title = pad
-draw.text((x_left,  y_title), TITLE_LEFT,  fill=(0,0,0), font=font)
-draw.text((x_right, y_title), TITLE_RIGHT, fill=(0,0,0), font=font)
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--left', type=Path, required=True)
+    parser.add_argument('--right', type=Path, required=True)
+    parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--left-title', default='VGG19-log')
+    parser.add_argument('--right-title', default='CyVGG19-log')
+    args = parser.parse_args(argv)
+    print(montage(args.left, args.right, args.out, left_title=args.left_title, right_title=args.right_title))
 
-# 4) Paste the confusion matrices
-y_img = y_title + title_h - 8  # slight upward shift towards titles
-canvas.paste(left,  (pad, y_img))
-canvas.paste(right, (pad + left.width + pad, y_img))
 
-# 5) Save the result
-canvas.save(OUT, quality=95)
-print(f"[OK] Saved: {OUT}")
+if __name__ == '__main__':
+    main()

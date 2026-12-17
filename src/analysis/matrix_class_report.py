@@ -11,6 +11,7 @@ from src.analysis.rotation_metrics import rotation_names_for_eval as _rotation_n
 from tqdm import tqdm
 from typing import Dict
 from typing import List
+from typing import Optional
 import numpy as np
 import os
 from .matrix_domain import _angle_center_from_name
@@ -64,7 +65,7 @@ def export_per_class_vs_angle(
         dataset: str,
         theta_step: int = 15,
         by_delta: bool = False,
-        *, exporter=None,
+        *, exporter=None, exports_dir: Optional[Path] = None,
 ):
     """
     Build per-class accuracy heatmaps per model:
@@ -81,7 +82,7 @@ def export_per_class_vs_angle(
         return
 
     mode_name = "per_class_by_delta" if by_delta else "per_class_by_test"
-    destination = Path("results", "exports", dataset, mode_name)
+    destination = (Path(exports_dir) if exports_dir is not None else Path("results", "exports")) / dataset / mode_name
     print(f"🖨️  Exporting {mode_name} to: {destination}")
     shapes, seen = set(), set()
     angle_bins = angle_grid(theta_step) if by_delta else angle_grid(theta_step, 360)[:-1]

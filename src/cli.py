@@ -1,86 +1,74 @@
 from pathlib import Path
 from typing import Optional
 import sqlite3
+import logging
+import sys
 
 import typer
 
-from src.analysis.learning_matrix import process_dataset
-from src.analysis.log_ingestor import ingest_panel
-from src.analysis.log_checker import check_test_logs, check_training_logs
-from src.analysis import matrix_analyzer as ma
-from src.analysis.learning_curves import generate_learning_curves
-from src.analysis.best_models import summarize_best_models
-from src.analysis.optuna_analyzer import (
-    generate_optuna_learning_curves,
-    generate_optuna_heatmaps,
-)
-from src.pipelines.rotation_pipeline import run_pipeline
+from src.application.config import Workspace, DATASET_CONFIG, normalize_dataset, normalize_metric
+from src.application import services
+
+app = typer.Typer(help="CLI for generating rotated datasets and analyzing model evaluation results.", no_args_is_help=True)
+SUPPORTED_DATASETS = set(DATASET_CONFIG)
 
 
-app = typer.Typer(
-    help="CLI for generating rotated datasets and analyzing model evaluation results.",
-    no_args_is_help=True,
-)
-
-SUPPORTED_DATASETS = {"MNIST", "GTSRB", "GTSRB_RGB", "LEGO"}
-DATASET_CONFIG = {
-    "MNIST": "dataset_mnist_non_rotated",
-    "GTSRB": "dataset_GTSRB_non_rotated",
-    "GTSRB_RGB": "dataset_GTSRB_RGB_non_rotated",
-    "LEGO": "dataset_LEGO_non_rotated",
-}
-
-
-def _normalize_dataset(dataset: str) -> str:
-    normalized = dataset.strip().upper().replace("-", "_")
-    if normalized not in SUPPORTED_DATASETS:
-        typer.echo(
-            f"Unsupported dataset: {dataset}. Expected one of: {', '.join(sorted(SUPPORTED_DATASETS))}.",
-            err=True,
-        )
-        raise typer.Exit(code=1)
-    return normalized
-
-
-def _normalize_metric(metric: str) -> str:
-    normalized = metric.strip().lower()
-    if normalized not in {"micro", "macro"}:
-        typer.echo("Unsupported metric. Expected: micro or macro.", err=True)
-        raise typer.Exit(code=1)
-    return normalized
-
-
-def _ensure_eval_indices(db_path: Path) -> None:
-    """Create indexes used by matrix/result analysis commands."""
-    conn = sqlite3.connect(str(db_path))
+def _invoke(function, *args, **kwargs):
+    """Present operational failures without changing Python API exceptions."""
     try:
-        cur = conn.cursor()
-        cur.execute("CREATE INDEX IF NOT EXISTS idx_eval_model   ON evaluations(model)")
-        cur.execute("CREATE INDEX IF NOT EXISTS idx_eval_dataset ON evaluations(dataset)")
-        cur.execute("CREATE INDEX IF NOT EXISTS idx_eval_metric  ON evaluations(metric)")
-        cur.execute("CREATE INDEX IF NOT EXISTS idx_eval_m_t     ON evaluations(model, test_case)")
-        conn.commit()
-    finally:
-        conn.close()
+        return function(*args, **kwargs)
+    except (ValueError, OSError, sqlite3.Error, RuntimeError) as exc:
+        typer.echo(f"Error: {exc}", err=True)
+        raise typer.Exit(1) from exc
+
+
+@app.callback()
+def configure(ctx: typer.Context,
+              config: Optional[Path] = typer.Option(None, "--config", help="TOML workspace configuration."),
+              workspace: Optional[Path] = typer.Option(None, "--workspace", help="Base directory for default paths."),
+              verbose: bool = typer.Option(False, "--verbose", help="Application debug messages on stderr.")):
+    ctx.obj = _invoke(Workspace.load, config=config, workspace=workspace)
+    if verbose:
+        logger = logging.getLogger('src.application')
+        old_level, old_propagate = logger.level, logger.propagate
+        handler = logging.StreamHandler(sys.stderr)
+        handler.setFormatter(logging.Formatter('%(levelname)s %(name)s: %(message)s'))
+        logger.addHandler(handler)
+        logger.setLevel(logging.DEBUG)
+        logger.propagate = False
+        def cleanup():
+            logger.removeHandler(handler)
+            handler.close()
+            logger.setLevel(old_level)
+            logger.propagate = old_propagate
+        ctx.call_on_close(cleanup)
+
+
+def _normalize_dataset(dataset):
+    return _invoke(normalize_dataset, dataset)
+
+
+def _normalize_metric(metric):
+    return _invoke(normalize_metric, metric)
 
 
 @app.command("analyze")
 def analyze_cmd(
+    ctx: typer.Context,
     dataset: str = typer.Option(..., "--dataset", "-d", help="Dataset: MNIST | GTSRB | GTSRB_RGB | LEGO"),
-    logs_dir: Path = typer.Option(
-        Path("results/log_files_from_slave/logs"),
+    logs_dir: Optional[Path] = typer.Option(
+        None,
         "--logs-dir",
         help="Base logs directory.",
     ),
-    output_dir: Path = typer.Option(
-        Path("results/heatmaps"),
+    output_dir: Optional[Path] = typer.Option(
+        None,
         "--output-dir",
         help="Output directory for heatmaps.",
     ),
 ) -> None:
     """Analyze logs and generate accuracy heatmaps."""
-    dataset = _normalize_dataset(dataset)
-    process_dataset(dataset_name=dataset, logs_base=logs_dir, output_base=output_dir)
+    _invoke(services.analyze, dataset, logs_dir or ctx.obj.logs_dir, output_dir or ctx.obj.results_dir / "heatmaps")
 
 
 @app.command("ingest")
@@ -94,8 +82,7 @@ def ingest_cmd(
     expected_panel: Optional[Path] = typer.Option(None, "--expected-panel"),
 ):
     """Validate training and evaluation inputs and store a scoped V5.2 snapshot."""
-    typer.echo(ingest_panel(root, db, _normalize_dataset(dataset), panel,
-                            _normalize_metric(metric), replace=replace, expected_panel=expected_panel))
+    typer.echo(_invoke(services.ingest, root, db, dataset, panel, metric, replace=replace, expected_panel=expected_panel))
 
 
 @app.command("efficiency")
@@ -107,14 +94,15 @@ def efficiency_cmd(
     top_n: int = typer.Option(50, "--top-n"),
 ):
     """Publish a new, immutable report for one validated snapshot."""
-    typer.echo(ma.export_panel(db, snapshot, out, alpha, top_n))
+    typer.echo(_invoke(services.efficiency, db, snapshot, out, alpha, top_n))
 
 
 @app.command("check-logs")
 def check_logs_cmd(
+    ctx: typer.Context,
     dataset: str = typer.Option("MNIST", "--dataset", "-d", help="Dataset: MNIST | GTSRB | GTSRB_RGB | LEGO"),
-    logs_dir: Path = typer.Option(
-        Path("results/log_files_from_slave/logs"),
+    logs_dir: Optional[Path] = typer.Option(
+        None,
         "--logs-dir",
         help="Base logs directory containing json_<DATASET>/train and json_<DATASET>/test.",
     ),
@@ -136,27 +124,19 @@ def check_logs_cmd(
     ),
 ) -> None:
     """Check training and test logs for completion markers."""
-    dataset = _normalize_dataset(dataset)
-    dataset_logs_dir = logs_dir / f"json_{dataset}"
-    train_path = train_path or dataset_logs_dir / "train"
-    test_path = test_path or dataset_logs_dir / "test"
-
-    typer.echo(f"Checking training logs: {train_path}")
-    check_training_logs(train_path, train_marker)
-
-    typer.echo(f"\nChecking test logs: {test_path}")
-    check_test_logs(test_path, test_marker)
+    _invoke(services.check_logs, dataset, logs_dir or ctx.obj.logs_dir, train_path, test_path, train_marker, test_marker)
 
 
 @app.command("matrix-analyzer")
 def matrix_analyzer_cmd(
+    ctx: typer.Context,
     cm_root: Path = typer.Option(
         ...,
         "--cm-root",
         help="Root of confusion matrices: <MODEL>/<TEST_CASE>/confusion_matrix.npy.",
     ),
-    db_path: Path = typer.Option(
-        Path("results/db/experiment_logs.db"),
+    db_path: Optional[Path] = typer.Option(
+        None,
         "--db",
         help="SQLite database path.",
     ),
@@ -173,130 +153,77 @@ def matrix_analyzer_cmd(
     log_file: Optional[Path] = typer.Option(None, "--log-file", help="Optional path for tee'd console output."),
     per_class_angles: bool = typer.Option(False, "--per-class-angles", help="Export per-class-vs-angle analysis."),
     by_delta: bool = typer.Option(False, "--by-delta", help="Use delta-theta instead of test angle for per-class analysis."),
+    exports_dir: Optional[Path] = typer.Option(None, "--exports-dir"),
 ) -> None:
     """Analyze confusion matrices and export per-dataset rankings and summaries."""
-    dataset = _normalize_dataset(dataset)
-    metric = _normalize_metric(metric)
-
-    ma.angle_grid(theta_step)
-    if not cm_root.is_dir():
-        raise typer.BadParameter(f"Not a directory: {cm_root}")
-    with ma.tee_to_file(str(log_file) if log_file else None):
-        ma._log_header(dataset=dataset, alpha=alpha, metric=metric, theta_step=theta_step, top_n=top_n)
-
-        ma._validate_ranking(alpha, top_n)
-        # Unscoped legacy caches cannot establish run identity.
-
-        if hasattr(ma, "_ensure_eval_extra_cols"):
-            ma._ensure_eval_extra_cols(str(db_path))
-
-        ma.collect_and_store_results(
-            cm_root=str(cm_root),
-            db_path=str(db_path),
-            dataset=dataset,
-            metric=metric,
-            clear_dataset=clear,
-            legacy_timing=False,
-        )
-
-        # Legacy model_summary is intentionally not rebuilt here. It has no
-        # dataset/metric key and can mix scientifically different analyses.
-        # query_best_models() computes scoped summaries directly.
-        _ensure_eval_indices(db_path)
-
-        ma.query_best_models(
-            db_path=str(db_path),
-            dataset=dataset,
-            alpha=alpha,
-            top_n=top_n,
-            legacy_timing=False,
-            theta_step=theta_step,
-            metric=metric,
-        )
-
-        if per_class_angles:
-            ma.export_per_class_vs_angle(
-                cm_root=str(cm_root),
-                dataset=dataset,
-                theta_step=theta_step,
-                by_delta=by_delta,
-            )
+    w = ctx.obj
+    _invoke(services.analyze_matrices, services.MatrixRequest(
+        cm_root=cm_root, db=db_path or w.db_path, dataset=dataset,
+        exports=exports_dir or w.exports_dir, metric=metric, clear=clear,
+        theta_step=theta_step, alpha=alpha, top_n=top_n, log_file=log_file,
+        per_class_angles=per_class_angles, by_delta=by_delta,
+    ))
 
 
 @app.command("preprocess")
 def preprocess_cmd(
+    ctx: typer.Context,
     dataset: str = typer.Option(..., "--dataset", "-d", help="Dataset: MNIST | GTSRB | GTSRB_RGB | LEGO"),
-    base_dir: Path = typer.Option(Path("dataset"), "--base-dir", help="Base directory containing dataset folders."),
+    base_dir: Optional[Path] = typer.Option(None, "--base-dir", help="Base directory containing dataset folders."),
     merged_dir_name: str = typer.Option("merged_datasets", "--merged-dir-name", help="Merged output subdirectory name."),
     max_tests: int = typer.Option(2000, "--max-tests", help="Maximum number of generated test scenarios."),
     file_format: str = typer.Option("ubyte", "--format", "-f", help="Dataset file format: ubyte | npy."),
     seed: int = typer.Option(42, "--seed", help="Deterministic seed for random angle ranges and scenario sampling."),
     overwrite: bool = typer.Option(False, "--overwrite", help="Regenerate existing preprocessing outputs."),
+    scenarios_dir: Optional[Path] = typer.Option(None, "--scenarios-dir"),
 ) -> None:
     """Generate rotated dataset variants, merged datasets, and train/test scenarios."""
-    dataset = _normalize_dataset(dataset)
-    file_format = file_format.strip().lower()
-    if file_format not in {"ubyte", "npy"}:
-        typer.echo("Unsupported format. Expected: ubyte or npy.", err=True)
-        raise typer.Exit(code=1)
-
-    run_pipeline(
-        base_dir=str(base_dir / dataset),
-        dataset_name=DATASET_CONFIG[dataset],
-        dataset_key=dataset,
-        merged_dir_name=merged_dir_name,
-        max_tests=max_tests,
-        file_format=file_format,
-        seed=seed,
-        overwrite=overwrite,
-    )
+    w = ctx.obj
+    _invoke(services.preprocess, services.PreprocessRequest(
+        dataset=dataset, base_dir=base_dir or w.dataset_dir, scenarios_dir=scenarios_dir or w.scenarios_dir,
+        merged_dir_name=merged_dir_name, max_tests=max_tests, file_format=file_format, seed=seed, overwrite=overwrite,
+    ))
 
 
 @app.command("learning-curves")
 def learning_curves_cmd(
+    ctx: typer.Context,
     dataset: str = typer.Option(..., "--dataset", "-d", help="Dataset: MNIST | GTSRB | GTSRB_RGB | LEGO"),
-    logs_dir: Path = typer.Option(
-        Path("results/log_files_from_slave/logs"),
+    logs_dir: Optional[Path] = typer.Option(
+        None,
         "--logs-dir",
         help="Base logs directory, either parent of json_* folders or a specific json_<DATASET> folder.",
     ),
-    output_dir: Path = typer.Option(
-        Path("results/plots"),
+    output_dir: Optional[Path] = typer.Option(
+        None,
         "--output-dir",
         help="Output directory for learning curves.",
     ),
 ) -> None:
     """Generate learning curves from training logs."""
-    dataset = _normalize_dataset(dataset)
-    generate_learning_curves(dataset_name=dataset, logs_base=logs_dir, output_base=output_dir)
+    _invoke(services.learning_curves, dataset, logs_dir or ctx.obj.logs_dir, output_dir or ctx.obj.results_dir / "plots")
 
 
 @app.command("optuna-analyze")
 def optuna_analyze_cmd(
+    ctx: typer.Context,
     dataset: str = typer.Option(..., "--dataset", "-d", help="Dataset: MNIST | GTSRB | GTSRB_RGB | LEGO"),
     optuna_logs: Path = typer.Option(..., "--optuna-logs", help="Path to Optuna logs directory."),
-    output_dir: Path = typer.Option(Path("results"), "--output-dir", help="Base output directory."),
+    output_dir: Optional[Path] = typer.Option(None, "--output-dir", help="Base output directory."),
     curves_only: bool = typer.Option(False, "--curves-only", help="Generate only learning curves."),
     heatmaps_only: bool = typer.Option(False, "--heatmaps-only", help="Generate only test heatmaps."),
 ) -> None:
     """Analyze Optuna logs: training curves and test heatmaps."""
-    dataset = _normalize_dataset(dataset)
-
-    if curves_only and heatmaps_only:
-        typer.echo("Use either --curves-only or --heatmaps-only, not both.", err=True)
-        raise typer.Exit(code=1)
-
-    if not heatmaps_only:
-        generate_optuna_learning_curves(dataset_name=dataset, optuna_logs_dir=optuna_logs, output_base=output_dir)
-    if not curves_only:
-        generate_optuna_heatmaps(dataset_name=dataset, optuna_logs_dir=optuna_logs, output_base=output_dir)
+    _invoke(services.optuna, dataset, optuna_logs, output_dir or ctx.obj.results_dir,
+            curves_only=curves_only, heatmaps_only=heatmaps_only)
 
 
 @app.command("best-models")
 def best_models_cmd(
+    ctx: typer.Context,
     dataset: str = typer.Option(..., "--dataset", "-d", help="Dataset: MNIST | GTSRB | GTSRB_RGB | LEGO"),
-    results_dir: Path = typer.Option(
-        Path("results/heatmaps"),
+    results_dir: Optional[Path] = typer.Option(
+        None,
         "--results-dir",
         help="Directory containing accuracy_matrix_*.csv files generated by the analyze command.",
     ),
@@ -309,8 +236,23 @@ def best_models_cmd(
     allow_legacy: bool = typer.Option(False, "--allow-legacy"),
 ) -> None:
     """Rank models for a dataset and save CSV summaries."""
-    dataset = _normalize_dataset(dataset)
-    summarize_best_models(dataset_name=dataset, results_root=results_dir, out_dir=out_dir, publication_root=publication_root, allow_legacy=allow_legacy)
+    _invoke(services.best_models, dataset, results_dir or ctx.obj.results_dir / "heatmaps", out_dir,
+            publication_root=publication_root, allow_legacy=allow_legacy)
+
+
+@app.command("publication-run")
+def publication_run_cmd(root: Path = typer.Option(..., "--root"), out: Path = typer.Option(..., "--out"),
+                        expected_panel: Optional[Path] = typer.Option(None, "--expected-panel"),
+                        datasets: Optional[list[str]] = typer.Option(None, "--dataset", "-d")):
+    """Reproduce a verified historical publication in a new directory."""
+    typer.echo(_invoke(services.publication_run, root, out, expected_panel, datasets=datasets or None))
+
+
+@app.command("publication-verify")
+def publication_verify_cmd(out: Path = typer.Option(..., "--out")):
+    """Verify report files, manifest scope and database snapshots."""
+    record = _invoke(services.publication_verify, out)
+    typer.echo(f"Verified {len(record['files'])} files and database snapshots")
 
 
 if __name__ == "__main__":
