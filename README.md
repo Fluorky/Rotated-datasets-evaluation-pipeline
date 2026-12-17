@@ -1,5 +1,14 @@
 # Rotated Datasets Evaluation Pipeline
 
+## V6.2 application architecture
+
+The CLI delegates to typed application services. Use `--workspace` or `--config`
+for portable default paths, and `python -m src publication-run` / `publication-verify`
+for the verified publication workflow. See [application architecture](V6_2_APPLICATION.md)
+and [workspace example](workspace.example.toml). The historical protocol and SQLite schema
+remain unchanged. Source checkout requires Python 3.11+; CI targets Python 3.12.
+
+
 ## V6.1 modular analysis architecture
 
 The matrix analyzer now delegates to domain, ranking, repository, ingestion and reporting modules. Existing CLI commands and compatibility imports remain available. See [architecture and acceptance boundaries](V6_1_ARCHITECTURE.md). The scientific protocol and SQLite schema remain unchanged.

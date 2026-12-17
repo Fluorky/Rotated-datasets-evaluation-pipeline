@@ -1,0 +1,11 @@
+# Copy this file to your own workspace.toml if you need custom paths.
+# Relative workspace is resolved from this TOML file's directory.
+# Other relative paths are resolved from the effective workspace.
+[paths]
+workspace = "."
+dataset_dir = "dataset"
+results_dir = "results"
+logs_dir = "results/log_files_from_slave/logs"
+db_path = "results/db/experiment_logs.db"
+exports_dir = "results/exports"
+scenarios_dir = "configs/scenarios"

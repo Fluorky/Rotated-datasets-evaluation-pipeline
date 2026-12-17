@@ -1,3 +1,12 @@
+# V6.2 (candidate)
+
+- Extract application use cases and immutable workspace / request contracts.
+- Add portable TOML/environment/CLI path resolution and Python module entry point.
+- Route publication run/verify through the main CLI; retain standalone commands.
+- Reject invalid paths before legacy matrix/report writes and remove duplicate CLI SQL.
+- Replace private machine paths in two presentation scripts with explicit arguments.
+- Preserve scientific metrics and schema; expand integration and contract tests.
+
 # V6.1 (candidate)
 
 - Extract matrix domain, pure rankings, legacy repository, immutable snapshot reads, ingestion and report adapters.
