@@ -1,3 +1,4 @@
+
 name: CI
 
 on:
@@ -14,35 +15,54 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+
     env:
       MPLBACKEND: Agg
       PYTHONUTF8: '1'
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+
+      - name: Create isolated virtual environment
+        shell: bash
+        run: |
+          python -m venv .venv-ci
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            echo "$(pwd -W)/.venv-ci/Scripts" >> "$GITHUB_PATH"
+          else
+            echo "$PWD/.venv-ci/bin" >> "$GITHUB_PATH"
+          fi
+
       - name: Install declared dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt -r requirements-dev.txt
           python -m pip check
+
       - name: Compile and check CLI
         run: |
           python -m compileall src main.py
           python main.py --help
           python -m src --help
           python -m src publication-run --help
+
       - name: Scoped statement coverage gate
         run: python -m pytest --cov=src --cov-report=term-missing --cov-fail-under=90 -q
+
       - name: Full statement and branch evidence
         run: |
           python -m coverage run --branch --rcfile=.coveragerc.full -m pytest -q
           python -m coverage report --rcfile=.coveragerc.full --include="src/*,main.py"
           python -m coverage json --rcfile=.coveragerc.full --include="src/*,main.py" -o full-coverage.json
+
       - name: Targeted scientific mutation gate (Linux)
         if: runner.os == 'Linux'
         run: python tools/quality_mutations.py --out mutation-results.json --jobs 2
+
       - name: Upload mutation evidence
         if: always() && runner.os == 'Linux'
         uses: actions/upload-artifact@v4
@@ -50,6 +70,7 @@ jobs:
           name: scientific-mutations
           path: mutation-results.json
           if-no-files-found: warn
+
       - name: Upload full coverage
         uses: actions/upload-artifact@v4
         with:
