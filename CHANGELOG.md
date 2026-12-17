@@ -1,3 +1,10 @@
+# V6.1 (candidate)
+
+- Extract matrix domain, pure rankings, legacy repository, immutable snapshot reads, ingestion and report adapters.
+- Preserve the matrix analyzer compatibility facade and existing scientific formulas and schema.
+- Exercise new architecture contracts and enable CI on refactor branches.
+- See V6_1_ARCHITECTURE.md and AUDIT_V6_1.md for validation and limitations.
+
 # V5.4-rc3
 
 - Add raw-input publication integration tests and stronger report verification.

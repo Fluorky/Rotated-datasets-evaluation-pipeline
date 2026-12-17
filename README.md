@@ -1,5 +1,10 @@
 # Rotated Datasets Evaluation Pipeline
 
+## V6.1 modular analysis architecture
+
+The matrix analyzer now delegates to domain, ranking, repository, ingestion and reporting modules. Existing CLI commands and compatibility imports remain available. See [architecture and acceptance boundaries](V6_1_ARCHITECTURE.md). The scientific protocol and SQLite schema remain unchanged.
+
+
 ## V5.3 scientific exports
 
 Read [metric definitions](METRIC_DEFINITIONS.md), [historical regression](HISTORICAL_REGRESSION.md), [class validation](MACRO_VALIDATION.md) and [numerical changes](NUMERIC_CHANGES.md). Run Windows Python with -X utf8. New matrices mark the top-left cell train/test. Use --legacy-train-rows for a blank corner only after confirming the orientation. The Python generate compatibility API assumes training rows for legacy callers. For strict input set legacy_train_rows=False. For transform plots prefer a verified report directory. Summary CSV comparisons require matching dataset, metric micro, protocol historical_midpoint, population identifier, unit fraction and aggregation mean_of_model_metrics.
