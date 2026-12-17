@@ -7,6 +7,7 @@ from PIL import Image
 from pathlib import Path
 import matplotlib.pyplot as plt
 from src.analysis.report_publication import new_report
+from src.utils.path_safety import portable_relative, ordinary_path
 from src.datasets.image_sources import class_entries, confined_image, write_images, ImageEvidence
 
 
@@ -27,35 +28,48 @@ def download_dataset(destination="dataset/GTSRB_raw"):
 
 def extract_archives(raw_dir):
     """Extract expected ZIPs without traversal or incomplete output directories."""
-    from pathlib import PureWindowsPath
     import stat
-    raw_dir = Path(raw_dir)
+    raw_dir = ordinary_path(Path(raw_dir))
     for split in ('Train','Test'):
-        archive = raw_dir/f'{split}.zip'
-        target = raw_dir/split
+        archive = ordinary_path(raw_dir/f'{split}.zip')
+        target = ordinary_path(raw_dir/split)
         if target.is_dir():
             continue
         if not archive.is_file():
             raise FileNotFoundError(archive)
         with zipfile.ZipFile(archive) as z, new_report(target) as stage:
+            entries = []
             seen = set()
+            aliases = {}
+            kinds = {}
             for info in z.infolist():
-                name = info.filename.replace('\\','/')
-                rel = Path(name)
-                if (rel.is_absolute() or PureWindowsPath(name).drive or '..' in rel.parts or
-                        stat.S_ISLNK(info.external_attr >> 16)):
-                    raise ValueError(f'Unsafe archive member: {name}')
+                name = info.orig_filename.replace('\\','/')
+                directory = info.is_dir()
+                rel = portable_relative(name[:-1] if directory else name)
+                mode = stat.S_IFMT(info.external_attr >> 16)
+                if mode not in (0, stat.S_IFDIR if directory else stat.S_IFREG):
+                    raise ValueError(f'Unsafe archive member type: {name}')
                 key = rel.as_posix().casefold()
                 if key in seen:
                     raise ValueError(f'Duplicate archive member: {name}')
                 seen.add(key)
-                dest = stage/rel
-                if info.is_dir():
-                    dest.mkdir(parents=True,exist_ok=True)
+                for part in reversed((rel, *rel.parents)):
+                    if part.as_posix() == '.':
+                        continue
+                    spelling = part.as_posix()
+                    alias = spelling.casefold()
+                    kind = 'directory' if part != rel or directory else 'file'
+                    if aliases.setdefault(alias, spelling) != spelling or kinds.setdefault(alias, kind) != kind:
+                        raise ValueError(f'Colliding archive member: {name}')
+                entries.append((info, rel, directory))
+            for info, rel, directory in entries:
+                dest = stage / rel
+                if directory:
+                    dest.mkdir(parents=True, exist_ok=True)
                 else:
-                    dest.parent.mkdir(parents=True,exist_ok=True)
-                    with z.open(info) as src,dest.open('xb') as out:
-                        shutil.copyfileobj(src,out)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    with z.open(info) as src, dest.open('xb') as out:
+                        shutil.copyfileobj(src, out)
 
 
 def prepare_split(csv_path, raw_dir, target_dir):

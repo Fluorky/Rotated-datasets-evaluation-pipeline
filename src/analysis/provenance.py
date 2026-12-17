@@ -1,6 +1,7 @@
 """Portable fingerprints for derived scientific artifacts."""
 import hashlib
 from pathlib import Path
+from src.utils.path_safety import redirected
 
 
 def derivation_fingerprint():
@@ -26,11 +27,11 @@ def file_sha256(path):
 def _files(root):
     """Strictly confined tree: reject symlinks, including symlinked directories."""
     root = Path(root)
-    if root.is_symlink() or not root.is_dir():
+    if redirected(root) or not root.is_dir():
         raise ValueError('Expected an ordinary artifact directory')
     files = {}
     for path in sorted(root.rglob('*')):
-        if path.is_symlink():
+        if redirected(path):
             raise ValueError(f'Redirected artifact: {path}')
         if path.is_file():
             key = path.relative_to(root).as_posix()
@@ -73,7 +74,7 @@ def verify_manifest(root, *, scope=None):
     import json
     root = Path(root)
     path = root / 'MANIFEST.json'
-    if path.is_symlink():
+    if redirected(path):
         raise ValueError('Redirected manifest')
     def unique(items):
         result = {}

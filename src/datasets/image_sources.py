@@ -1,6 +1,7 @@
 """Validated image inventory and bounded-memory conversion to managed pairs."""
 from numbers import Integral
-from pathlib import Path, PureWindowsPath
+from pathlib import Path
+from src.utils.path_safety import portable_relative, ordinary_path
 import hashlib
 import struct
 
@@ -11,14 +12,11 @@ from src.utils.dataset_artifacts import Evidence, _stamp, sha256, publish_pair
 
 
 def confined_image(root, relative):
-    root = Path(root).resolve()
+    root = ordinary_path(Path(root))
     name = str(relative)
-    win = PureWindowsPath(name)
-    rel = Path(name.replace('\\', '/'))
-    if rel.is_absolute() or win.drive or win.root or '..' in rel.parts:
-        raise ValueError(f'Unsafe source image path: {name}')
-    path = root / rel
-    if path.resolve() != path or not path.is_relative_to(root):
+    rel = portable_relative(name.replace('\\', '/'))
+    path = ordinary_path(root / rel)
+    if not path.is_relative_to(root):
         raise ValueError(f'Redirected source image: {name}')
     if not path.is_file():
         raise FileNotFoundError(f'Cannot write dataset because source images are missing: {path}')
@@ -59,7 +57,7 @@ class ImageEvidence(Evidence):
         self.records = []
         self.selected = []
         self.excluded = []
-        root = Path(root).resolve()
+        root = ordinary_path(Path(root))
         for name,label in entries:
             if isinstance(label,bool) or not isinstance(label,Integral) or not 0 <= label <= max_label:
                 raise ValueError(f'Invalid class index: {label!r}')

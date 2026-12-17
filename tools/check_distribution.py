@@ -134,7 +134,7 @@ for name,digest in expected.items():
     assert hashlib.sha256((root/name).read_bytes()).hexdigest()==digest,name
 assert {p.relative_to(root).as_posix() for p in (root/'src').rglob('*.py')} == {n for n in expected if n.endswith('.py')}
 dist=distribution('rotated-datasets-evaluation-pipeline')
-assert dist.version == __version__ == '6.5.0'
+assert dist.version == __version__ == '6.6.0'
 assert [(e.name,e.value) for e in dist.entry_points if e.group=='console_scripts']==[('rdep','src.cli:app')]
 assert sum(len(load_expected(DEFAULT_EXPECTED,d,'publication')[0]) for d in ('MNIST','LEGO','GTSRB','GTSRB_RGB'))==58828
 print(json.dumps({'version':__version__,'installed_root':str(root),'scripts':sysconfig.get_path('scripts'),'fingerprint':derivation_fingerprint()}))

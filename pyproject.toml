@@ -26,7 +26,7 @@ dependencies = [
 download = ["kaggle>=1.7.4,<2"]
 test = ["pytest>=9,<10", "pytest-cov>=7,<8", "coverage>=7,<8"]
 build = ["build>=1.2,<2"]
-quality = ["hypothesis", "mutmut; sys_platform != 'win32'", "mypy", "ruff", "radon", "bandit", "pip-audit"]
+quality = ["hypothesis", "mutmut>=3.10,<4; sys_platform != 'win32'", "mypy", "ruff", "radon", "bandit", "pip-audit"]
 
 [project.scripts]
 rdep = "src.cli:app"
@@ -45,3 +45,8 @@ namespaces = false
 
 [tool.setuptools.package-data]
 src = ["_resources/*.json", "_resources/*.toml", "_resources/scenarios/*.json"]
+
+[tool.mutmut]
+source_paths = ["src/"]
+pytest_add_cli_args_test_selection = ["tests/test_v63_properties.py", "tests/test_matrix_analyzer_core.py", "tests/test_matrix_analyzer_rotation.py"]
+also_copy = ["configs/", "src/_resources/"]
