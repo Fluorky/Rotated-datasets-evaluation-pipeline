@@ -2,7 +2,11 @@
 
 Start with the [repository README](../README.md), [changelog](../CHANGELOG.md) and [V7 release record](releases/V7_RELEASE.md).
 
-These documents retain the evidence and limitations of each historical release. Commands and non-linked source paths in historical notes are relative to the repository root unless stated otherwise. The immutable `v7.0.0` tag preserves the original layout.
+These documents retain the evidence and limitations of each historical release. Commands and non-linked source paths in historical notes are relative to the repository root unless stated otherwise. The sanitized `v7.0.0` tag retains the V7 release's framework layout and
+content, excluding non-framework paths. Historical commit IDs in these notes
+refer to the original research repository, not the rewritten Git history here.
+See the [migration note](releases/V7_RELEASE.md#standalone-repository-migration)
+for the relationship between the original and sanitized release records.
 
 The pinned V7 environment was validated with Python 3.12. Use that interpreter when installing with `requirements.txt`.
 

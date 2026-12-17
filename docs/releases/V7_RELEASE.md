@@ -50,3 +50,44 @@ experimental design. The dependency constraints are not a complete hash-locked
 cross-platform environment. Historical pins are retained for documentation,
 not security recommendations. New image generation with updated dependencies
 is not established to be byte-identical to historical training datasets.
+
+
+## Standalone repository migration
+
+The original V7 acceptance record above is preserved as historical evidence.
+The final Windows stable validation subsequently reported a clean local wheel
+installation and historical regression against RC1: 230 managed artifacts in
+each publication, 136 byte-identical CSVs, 20 CSVs differing only in declared
+snapshot identifiers, 24 normalized SVGs equal, and 28 byte-identical PNGs.
+The 255,433 substantive database rows agreed after snapshot scope mapping.
+No additional training was performed.
+
+The standalone framework history was filtered to retain selected code,
+configuration, tests and technical documentation paths, excluding the thesis,
+raw datasets, databases and the tracked `.env`. Original research repository
+commit IDs are not rewritten in the historical evidence above. The corresponding
+original and sanitized commit IDs (abbreviated) are:
+
+| Record | Original | Sanitized |
+|---|---|---|
+| V1 release | `f1f10a8` | `b64341d` |
+| V7 release (`v7.0.0`) | `d789db3` | `722980b` |
+| V7 documentation housekeeping | `b036aca` | `c03e506` |
+
+The history integration commit `08c56c2` retains both development lines.
+Before this documentation update, the 177 retained V7 files matched the
+original housekeeping tree by Git mode, path and blob ID. The Windows
+migration checkout passed 597 tests (four skipped), `pip check`, and CLI
+version verification. Its locally built wheel and sdist passed the distribution
+inventory checker. These migration checks did not rerun the full raw-archive
+scientific reproduction.
+
+The intended branch layout is `master` for the sanitized V1 release and
+`develop` for V7. The documentation and package/tool metadata follow-up
+does not change the scientific implementation, schema, runtime dependencies
+or package version. The V7 tag refers to the sanitized original release,
+not the later housekeeping, integration or documentation commits.
+
+The original repository and offline backups retain the original commit IDs.
+Filtering the reachable history is not proof of removal from remote caches,
+pull request references, forks or historical Git LFS storage.

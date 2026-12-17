@@ -1,3 +1,12 @@
+# V7.0.0 — standalone repository and documentation
+
+- Retain the sanitized V1–V7 framework history without raw datasets, databases,
+  thesis files or the tracked `.env`.
+- Clarify local installation, workspaces, branch layout and historical provenance.
+- Update project links and the optional mutation-test selection for the current
+  test layout. No scientific implementation, runtime dependency, schema or
+  version changes.
+
 # V7.0.0 (stable local research framework)
 
 - Promote the accepted V7 RC1 and follow-up validation fixes; no scientific algorithm changes.
