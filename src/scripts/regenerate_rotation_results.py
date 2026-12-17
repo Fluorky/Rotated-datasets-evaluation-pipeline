@@ -20,14 +20,14 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from src.analysis.rotation_metrics import fixed_angle as fixed, midpoint, circular_delta as delta, curve_metrics, bin_delta, rotation_names_for_eval
 from src.analysis.confusion_validation import load_counts
-from src.analysis.matrix_analyzer import _staged_export, _model_belongs_to_dataset
+from src.analysis.matrix_io import _staged_export
+from src.analysis.matrix_domain import _model_belongs_to_dataset, _micro_acc_from_cm
 from src.analysis.rotation_metrics import canonical_scenario
 
 FAMILIES = ('VGG19', 'CyVGG19', 'ResNet56', 'CyResNet56')
 GROUPS = {(f,p) for f in FAMILIES for p in ('linear','log')}
 GRID = list(range(0,360,30))
 
-from src.analysis.matrix_analyzer import _micro_acc_from_cm
 
 def classify(model):
     m = re.search(r'(?i)(?:^|[-_])(cyresnet56|resnet56|cyvgg19|vgg19)-(linear|log)polar_(.+)$',model)

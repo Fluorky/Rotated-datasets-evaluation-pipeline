@@ -226,7 +226,7 @@ def ingest_panel(root, db_path, dataset, panel, metric, *, replace=False, expect
     import io
     import json
     import numpy as np
-    from src.analysis import matrix_analyzer as ma
+    from src.analysis.matrix_domain import _micro_acc_from_cm, _macro_acc_from_cm, _model_belongs_to_dataset
     from src.analysis.confusion_validation import validate_counts
     from src.analysis.rotation_metrics import canonical_scenario, rotation_names_for_eval
     from src.utils.db_handler import store_snapshot
@@ -288,10 +288,10 @@ def ingest_panel(root, db_path, dataset, panel, metric, *, replace=False, expect
 
     pairs = set()
     shapes = set()
-    accuracy = ma._micro_acc_from_cm if metric == 'micro' else ma._macro_acc_from_cm
+    accuracy = _micro_acc_from_cm if metric == 'micro' else _macro_acc_from_cm
     for path in sorted((base / 'confusion_matrices').glob('*/*/confusion_matrix.npy')):
         model, case = path.parts[-3:-1]
-        if not ma._model_belongs_to_dataset(model, dataset):
+        if not _model_belongs_to_dataset(model, dataset):
             raise ValueError(f'Wrong dataset: {model}')
         train_scenario, test = rotation_names_for_eval(model, case)
         check_dataset(model, {}, train_scenario, test)

@@ -18,7 +18,8 @@ import shutil
 import numpy as np
 import pandas as pd
 
-from src.analysis import matrix_analyzer as ma
+from src.analysis.matrix_domain import _micro_acc_from_cm, _macro_acc_from_cm, _per_class_acc_from_cm
+from src.analysis.matrix_reporting import export_panel
 from src.analysis.log_ingestor import ingest_panel
 from src.analysis.confusion_validation import validate_counts
 from src.analysis.provenance import write_manifest, verify_manifest, file_sha256
@@ -64,11 +65,11 @@ def _class_and_pair_exports(root, db, snapshot, folder, dataset):
                 raise ValueError(f'Unexpected matrix identity: {key}')
             seen.add(key)
             cm = validate_counts(np.load(io.BytesIO(_read_verified(root,rel,digest)),allow_pickle=False))
-            accuracy = ma._micro_acc_from_cm(cm)
+            accuracy = _micro_acc_from_cm(cm)
             if accuracy != expected[key]:
                 raise ValueError(f'Quality mismatch on replay: {key}')
-            macro = ma._macro_acc_from_cm(cm)
-            vector = ma._per_class_acc_from_cm(cm)
+            macro = _macro_acc_from_cm(cm)
+            vector = _per_class_acc_from_cm(cm)
             r.writerow([model,case,accuracy,int(cm.sum(dtype=np.float64)),macro])
             for i,(tp,support,recall) in enumerate(zip(cm.diagonal(),cm.sum(axis=1,dtype=np.float64),vector)):
                 c.writerow([model,case,i,int(tp),int(support),recall if np.isfinite(recall) else ''])
@@ -160,7 +161,7 @@ def reproduce(root, out, expected_panel=DEFAULT_EXPECTED, *, datasets=DATASETS):
             with (folder/'generation.log').open('x',encoding='utf8') as log, redirect_stdout(log):
                 regenerate(SimpleNamespace(raw_pairs=folder/'raw_pairs.csv',cm_root=None,
                                             dataset=ds,out=folder/'angular',expected_panel=panel_copy))
-                report = ma.export_panel(db,snapshot,folder/'timing')
+                report = export_panel(db,snapshot,folder/'timing')
             if report['eligible']:
                 plot(folder/'timing',folder/'quality_vs_training_cost.png',ds)
             (folder/'availability.json').write_text(json.dumps({
