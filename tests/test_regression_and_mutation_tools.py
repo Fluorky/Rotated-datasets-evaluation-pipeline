@@ -60,3 +60,58 @@ def test_mutation_runner_does_not_count_collection_errors(tmp_path,monkeypatch,c
         return SimpleNamespace(returncode=code,stdout='stdout',stderr='stderr')
     monkeypatch.setattr(mutate.subprocess,'run',fake_run)
     assert mutate.run_tests(tmp_path,'unused',10)[0]==status
+
+
+def test_png_encoding_changes_only(tmp_path):
+    from PIL import Image
+    from PIL.PngImagePlugin import PngInfo
+
+    left, right = tmp_path / 'left.png', tmp_path / 'right.png'
+    image = Image.new('RGBA', (16, 16), (20, 40, 60, 255))
+    image.save(left, compress_level=0)
+    image.save(right, compress_level=9)
+    assert left.read_bytes() != right.read_bytes()
+    assert compare.compare_png_encoding(left, right)['encoding_only']
+    # Alpha-only changes must not be hidden by RGB or bounding-box conversion.
+    image.putpixel((0, 0), (20, 40, 60, 254))
+    image.save(right)
+    assert not compare.compare_png_encoding(left, right)['pixels_equal']
+    image.putpixel((0, 0), (20, 40, 60, 255))
+    info = PngInfo()
+    info.add_text('Software', 'changed')
+    image.save(right, pnginfo=info)
+    result = compare.compare_png_encoding(left, right)
+    assert result['pixels_equal'] and not result['encoding_only']
+    Image.new('RGBA', (17, 16)).save(right)
+    assert not compare.compare_png_encoding(left, right)['encoding_only']
+    right.write_bytes(left.read_bytes()[:-2])
+    with pytest.raises(ValueError, match='Truncated|CRC'):
+        compare.compare_png_encoding(left, right)
+
+
+def test_png_encoding_unsupported_bit_depth(tmp_path):
+    from PIL import Image
+
+    left, right = tmp_path / 'left.png', tmp_path / 'right.png'
+    image = Image.new('I;16', (16, 16), 1024)
+    image.save(left, compress_level=0)
+    image.save(right, compress_level=9)
+    assert not compare.compare_png_encoding(left, right)['encoding_only']
+
+
+@pytest.mark.parametrize('allow,lossless,numeric,other,expected', [
+    (False, True, True, True, 1), (True, True, True, True, 0),
+    (True, False, True, True, 1), (True, True, False, True, 1),
+    (True, True, True, False, 1),
+])
+def test_figure_cli_explicit_policy(tmp_path, monkeypatch, allow, lossless, numeric, other, expected):
+    a, b = tmp_path / 'a', tmp_path / 'b'
+    a.mkdir()
+    b.mkdir()
+    monkeypatch.setattr(compare, 'compare', lambda *_: {
+        'numeric_regression_pass': numeric, 'other_pass': other,
+        'figures_pass': False, 'figures_lossless_pass': lossless})
+    args = ['--reference', str(a), '--candidate', str(b), '--out', str(tmp_path / 'report.json'), '--require-figures']
+    if allow:
+        args.append('--allow-png-reencoding')
+    assert compare.main(args) == expected

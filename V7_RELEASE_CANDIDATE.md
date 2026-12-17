@@ -24,8 +24,9 @@ raw archives unchanged.
 - Fix Bandit quiet JSON collection. Reviewed `nosec` comments are specific to
   deterministic augmentation (B311) and known internal SQL identifiers or quoted
   identifiers (B608); no global security-rule exclusions. New findings require review.
-- Explicit reproducible lint scope: correctness rules E4/E7/E9/F63/F7/F82/F811/
-  F402/B023/S110 are required. The extended Ruff report is preserved as an advisory
+- Explicit reproducible lint scope: correctness rules E9/E711/E712/E713/E714/E721/E722/F63/F7/F82/F811/
+  F402/B023/S110 are required. The former E4/E7 prefixes incorrectly included
+  style-only rules; those findings remain in the extended report. The extended Ruff report is preserved as an advisory
   report; remaining style debt is not claimed to be zero. Radon remains informative.
   Mypy is scoped to the four declared files, not a whole-project typing certificate.
 - Keep the 20 curated scientific mutations as a required gate. Full Mutmut is
@@ -58,8 +59,11 @@ and stderr, `regression.json`, `coverage.json`, `mutations.json`, `packaging.jso
 and `logs/` contain evidence. All required steps must pass. Coverage thresholds
 are 80% statements and 75% branches, with the full denominator. The regression
 is strict: CSV content, DB records, other artifacts and normalized figures must
-agree. Any figure changes from dependency upgrades require explicit review;
-never rewrite old results to force agreement. Missing tools, inventory omissions,
+agree. PNG byte equality remains the default comparison policy. The release driver
+explicitly permits compression-only differences if every decoded 8-bit RGB/RGBA
+pixel and every non-IDAT PNG chunk match exactly. Both strict and lossless outcomes
+are recorded; differing pixels, dimensions, metadata or SVGs still fail. Never
+rewrite old results to force agreement. Missing tools, inventory omissions,
 new vulnerabilities or an invalid audit report are not successes.
 
 This candidate is not the final tag. It has not yet been validated using the

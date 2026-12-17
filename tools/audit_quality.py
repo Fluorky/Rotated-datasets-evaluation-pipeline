@@ -23,6 +23,9 @@ print(json.dumps({'python':sys.version,'isolated_venv':sys.prefix != sys.base_pr
     key=lambda d:d['name'].lower())}))
 '''
 OWN = 'rotated-datasets-evaluation-pipeline'
+# Explicit correctness rules: E4 and E7 also include formatting conventions.
+# Keep the entire extended lint report separate and visible.
+REQUIRED_RUFF = 'E9,E711,E712,E713,E714,E721,E722,F63,F7,F82,F811,F402,B023,S110'
 
 
 def canonical(name):
@@ -53,7 +56,7 @@ def commands(requirements):
     return {
         'hypothesis': ('hypothesis', ['pytest','-q','tests/quality_hypothesis.py']),
         'ruff': ('ruff', ['ruff','check','src','tests','tools','main.py','--select',
-                          'E4,E7,E9,F63,F7,F82,F811,F402,B023,S110','--output-format','json']),
+                          REQUIRED_RUFF,'--output-format','json']),
         'ruff_extended': ('ruff', ['ruff','check','src','tests','tools','main.py','--output-format','json']),
         'mypy': ('mypy', ['mypy','--check-untyped-defs','--follow-imports=silent','--ignore-missing-imports',
                          'src/analysis/matrix_domain.py','src/analysis/rotation_metrics.py',
@@ -148,6 +151,7 @@ def main(argv=None):
     runtime = a.runtime_python.absolute()
     report = {'schema':1,'scope':'external quality tools; not a security certification',
               'lint_policy':'Ruff correctness rules required; extended lint report advisory, not a clean result',
+              'required_ruff_select':REQUIRED_RUFF,
               'source_sha256':{f.relative_to(ROOT).as_posix():hashlib.sha256(f.read_bytes().replace(b'\r\n',b'\n')).hexdigest()
                                for f in sorted((ROOT/'src').rglob('*.py'))},'checks':{}}
     requirements = out/'runtime-requirements.txt'

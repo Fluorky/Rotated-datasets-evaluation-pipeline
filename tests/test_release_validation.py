@@ -35,7 +35,7 @@ def test_release_destination_is_new_and_disjoint(tmp_path):
 
 
 def test_release_gate_never_accepts_missing_or_failed_steps():
-    steps = {k: {'status': 'pass'} for k in ('build_environment', 'build', 'runtime_environment', 'runtime_install',
+    steps = {k: {'status': 'pass'} for k in ('build_environment', 'build_frontend', 'build', 'runtime_environment', 'runtime_install',
              'runtime_check', 'quality_install', 'quality_check', 'tests', 'coverage_report', 'coverage_json',
              'mutations', 'package_validation', 'external_audit', 'historical_reproduction', 'regression', 'coverage_gate')}
     assert TOOL['all_pass'](steps)

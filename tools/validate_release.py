@@ -31,7 +31,7 @@ def interpreter(folder: Path) -> Path:
 
 
 def all_pass(steps: dict) -> bool:
-    required = {'build_environment', 'build', 'runtime_environment', 'runtime_install', 'runtime_check',
+    required = {'build_environment', 'build_frontend', 'build', 'runtime_environment', 'runtime_install', 'runtime_check',
                 'quality_install', 'quality_check', 'tests', 'coverage_report', 'coverage_json',
                 'mutations', 'package_validation', 'external_audit', 'historical_reproduction', 'regression', 'coverage_gate'}
     return required <= set(steps) and all(steps[k].get('status') == 'pass' for k in required)
@@ -113,7 +113,7 @@ def validate(raw: Path, reference: Path, out: Path, jobs: int) -> int:
         if run('historical_reproduction', runtime, '-I', '-m', 'src', 'publication-run', '--root', raw,
                '--out', publication, cwd=out, required=False):
             run('regression', quality, 'tools/compare_publications.py', '--reference', reference,
-                '--candidate', publication, '--out', out/'regression.json', '--require-figures', required=False)
+                '--candidate', publication, '--out', out/'regression.json', '--require-figures', '--allow-png-reencoding', required=False)
     except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
         result['error'] = str(exc)
         print(str(exc), file=sys.stderr, flush=True)

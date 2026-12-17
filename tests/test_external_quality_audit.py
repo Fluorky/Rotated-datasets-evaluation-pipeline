@@ -54,3 +54,11 @@ def test_inventory_requires_local_project():
 ])
 def test_extended_lint_is_advisory_but_failures_are_not(code,data,status):
     assert TOOL['verdict']('ruff_extended',code,json.dumps(data)) == status
+
+
+def test_required_lint_avoids_broad_style_prefixes():
+    args = TOOL['commands'](Path('pins.txt'))['ruff'][1]
+    selected = set(args[args.index('--select') + 1].split(','))
+    assert not {'E4', 'E7'} & selected
+    assert {'E9', 'E722', 'F63', 'F7', 'F82', 'F811', 'F402', 'B023', 'S110'} <= selected
+    assert '--select' not in TOOL['commands'](Path('pins.txt'))['ruff_extended'][1]
