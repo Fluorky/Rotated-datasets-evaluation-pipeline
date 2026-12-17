@@ -88,7 +88,8 @@ def summarize(d, col, grid, out, stem):
     curves=c.groupby(level=[0,1]).mean()
     if len(c):
         check=np.array([curve_metrics(x,row,step=grid[1]-grid[0])[0] for row in curves.to_numpy()])
-        assert np.allclose(check,fam.reindex(curves.index).auc)
+        if not np.allclose(check, fam.reindex(curves.index).auc):
+            raise ValueError("Family AUC is inconsistent with mean model curves")
     fam.to_csv(out/f'{stem}_family_metrics.csv'); curves.to_csv(out/f'{stem}_family_curves.csv')
     return fam,curves
 
@@ -131,7 +132,9 @@ def regenerate(args):
         for label,frame in [('historical_midpoint',d),('matched_midpoint',common_d)]:
             fam,curves=summarize(frame,'mid_bin',list(range(0,181,15)),out,label); plots(fam,curves,out,label,args.dataset,'legacy midpoint sensitivity' if label.startswith('historical') else 'matched midpoint sensitivity')
         s['delta']= [delta(a,b) for a,b in zip(s.train_angle,s.test_angle)]
-        fam,curves=summarize(s,'delta',list(range(0,181,30)),out,'fixed30'); assert (fam.n_models==12).all()
+        fam,curves=summarize(s,'delta',list(range(0,181,30)),out,'fixed30')
+        if not (fam.n_models==12).all():
+            raise ValueError('Fixed30 requires exactly 12 complete models per family')
         plots(fam,curves,out,'fixed30',args.dataset,'common fixed-angle panel (30°)')
         s.groupby(keys).agg(n_pairs=('accuracy','size'),avg=('accuracy','mean')).to_csv(out/'fixed30_avg.csv')
         s.groupby(keys+['delta']).size().rename('n_pairs').to_csv(out/'fixed30_pair_counts.csv')

@@ -48,10 +48,10 @@ class Workspace:
         env = os.environ if environ is None else environ
         cwd = Path.cwd() if cwd is None else Path(cwd).resolve()
         settings = {}
-        config = config if config is not None else env.get('RDEP_CONFIG')
+        config_value = config if config is not None else env.get('RDEP_CONFIG')
         anchor = cwd
-        if config is not None:
-            path = (cwd / Path(config).expanduser()).resolve()
+        if config_value is not None:
+            path = (cwd / Path(config_value).expanduser()).resolve()
             with path.open('rb') as stream:
                 document = tomllib.load(stream)
             if set(document) != {'paths'} or not isinstance(document['paths'], dict):

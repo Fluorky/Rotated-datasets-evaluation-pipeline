@@ -195,12 +195,18 @@ def insert_training_run(data, db_path='confusion_results.db', overwrite=False):
     print(f"✅ Inserted training run for: {log_file}")
 
 
+def _quote_table_name(table_name: str) -> str:
+    """Quote one SQLite identifier, never a SQL expression or qualified path."""
+    if not isinstance(table_name, str) or not table_name or "\x00" in table_name:
+        raise ValueError("Invalid table name")
+    return '"' + table_name.replace('"', '""') + '"'
+
+
 def drop_table(table_name, db_path='confusion_results.db'):
-    conn = sqlite3.connect(db_path)
-    cursor = conn.cursor()
-    cursor.execute(f'DROP TABLE IF EXISTS {table_name}')
-    conn.commit()
-    conn.close()
+    from contextlib import closing
+    identifier = _quote_table_name(table_name)
+    with closing(sqlite3.connect(db_path)) as conn, conn:
+        conn.execute(f'DROP TABLE IF EXISTS {identifier}')
     print(f"🗑️ Dropped table `{table_name}` (if it existed).")
 
 
@@ -212,7 +218,7 @@ def show_table(table_name='training_logs', db_path='confusion_results.db'):
         pd.set_option('display.max_colwidth', None)
 
         conn = sqlite3.connect(db_path)
-        df = pd.read_sql(f"SELECT * FROM {table_name}", conn)
+        df = pd.read_sql(f"SELECT * FROM {_quote_table_name(table_name)}", conn)
 
         print(f"\n📋 Showing table: {table_name}")
         print(df)

@@ -16,6 +16,7 @@ Usage examples:
 
 from __future__ import annotations
 import argparse
+import logging
 from pathlib import Path
 import sys
 import re
@@ -238,8 +239,8 @@ def main(argv=None):
             ql = quick_line_block(ds, df, precision=args.precision)
             if ql:
                 chunks.append(ql)
-        except Exception:
-            pass
+        except (ValueError, TypeError, KeyError) as exc:
+            logging.getLogger(__name__).warning("Skipped optional quick-line summary for %s: %s", ds, exc)
 
     output = "\n".join(chunks).rstrip() + "\n"
     if args.out:
