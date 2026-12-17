@@ -50,3 +50,8 @@ dataset/*_raw/
 /.packaging-venv/
 
 /packaging-evidence.json
+
+# Local external quality evidence and optional mutation workspace
+/quality-evidence*/
+/mutants/
+/.hypothesis/

@@ -147,3 +147,10 @@ All notable changes to the Rotated Datasets Evaluation Pipeline should be docume
   per-class analysis instead of being treated as 0% accuracy.
 - Added regression tests using the real historical naming convention that
   exposed the issue (for example `rotated-120_test_on_rotated-180`).
+
+## V6.6.0 candidate
+
+- Reject non-portable archive and image paths, redirected filesystem entries and ZIP member aliases.
+- Preflight WSL log synchronization; safely replace files and require explicit opt-in for replacing a dataset tree.
+- Add opt-in Hypothesis contracts, external quality evidence runner and manual CI workflow; automatic Mutmut configuration remains unverified offline.
+- Preserve scientific calculations and package resources.

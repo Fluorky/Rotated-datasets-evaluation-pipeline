@@ -496,3 +496,7 @@ See [REPRODUCIBILITY_V5_4_RC1.md](REPRODUCIBILITY_V5_4_RC1.md) for the new stric
 ## V5.4-rc3 integration candidate
 
 See [AUDIT_V5_4_RC3.md](AUDIT_V5_4_RC3.md). The publication `verify` command now checks both managed artifacts and database consistency. Use a new output directory for reproduction; verified reports are not modified by diagnostic summary commands. Legacy comparisons require explicit opt-in.
+
+### V6.6 quality and security review
+
+See [V6.6 quality and security review](V6_6_QUALITY_SECURITY.md) for portable path checks, safe local WSL transfers, optional external audit commands and explicit limitations. The audit runner reports missing tools and nonzero results rather than silently accepting them. No publication to PyPI is required.

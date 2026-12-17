@@ -1,0 +1,30 @@
+name: External quality evidence
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    env:
+      MPLBACKEND: Agg
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install research runtime and quality tools separately
+        run: |
+          python -m venv .packaging-venv
+          .packaging-venv/bin/python -m pip install .
+          python -m pip install '.[quality,test]'
+      - name: Audit (report failures without automatic fixes)
+        run: python tools/audit_quality.py --runtime-python .packaging-venv/bin/python --out quality-evidence-ci
+      - name: Save quality evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-audit
+          path: quality-evidence-ci/
+          if-no-files-found: warn
